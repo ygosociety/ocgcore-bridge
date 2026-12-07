@@ -356,7 +356,14 @@ void Session::process() {
         uint32_t len = 0;
         const uint8_t* buf = static_cast<const uint8_t*>(OCG_DuelGetMessage(static_cast<OCG_Duel>(duel_), &len));
         if (buf && len >= 5) parse_messages(buf, len);
-        if (status == OCG_DUEL_STATUS_END || status == OCG_DUEL_STATUS_AWAITING) break;
+        if (status == OCG_DUEL_STATUS_END) break;
+        if (status != OCG_DUEL_STATUS_AWAITING) continue;
+        // responder.applyLingering: the game applies its own continuous effect
+        // (the window comes back without it, or ends, as ygopro-core runs it).
+        const int lingering = responder_.apply_lingering ? forced_lingering_index() : -1;
+        if (lingering < 0) break;
+        const auto response = encode_i32(lingering);
+        OCG_DuelSetResponse(static_cast<OCG_Duel>(duel_), response.data(), static_cast<uint32_t>(response.size()));
     }
 }
 

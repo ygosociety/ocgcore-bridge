@@ -148,6 +148,7 @@ the scripts' `SET_*` constants.
 | `ask` | `[null, null]` | per player: prompt kinds put to the caller with an `ask` before the default (any kind but `idle`, `battle`, `chain`; `"*"` = all of them) |
 | `holdKinds` | `card`, `tribute`, `unselectCard`, `effectYesNo`, `yesNo`, `option`, `position`, `place` | prompt kinds a `hold` hint can hold (`"*"` = every in-effect kind) |
 | `holdTrivial` | false | also hold prompts with one possible answer (one option, one position) |
+| `applyLingering` | false | a forced `chain` window that lists a `lingering` entry (a continuous effect the game applies now, e.g. a Mulcharmy's End Phase shuffle) is answered with it while processing, so it never reaches the caller as a decision |
 | `effectYesNoRepeatLimit` | 8 | the very same `effectYesNo` prompt answered yes this many times in one turn is answered no (a script loop guard) |
 | `manual` | `[]` | prompt kinds never answered automatically (left pending, as a decision point is; `"*"` = every in-effect kind) |
 | `defaults` | `{}` | replacement defaults: `{ "<kind>": <answer> }`, a fixed answer (below) used when it is legal for the prompt, else the built-in default. Decision points too: `{ "chain": { "index": -1 } }` passes every chain window it can |
@@ -183,7 +184,7 @@ Every prompt has `msg` (`MSG_*`), `kind`, `player`, `hint` (the `HINT_SELECTMSG`
 |---|---|---|
 | `idle` | 11 | `summonable`, `spSummon`, `reposition`, `mset`, `sset` (CardRefs), `activatable` (CardRefs with `desc`), `activatableSpeed` (spell speed per activatable), `toBattle`, `toEnd`, `canShuffle` |
 | `battle` | 10 | `attackable`, `activatable` (with `desc`), `toMain2`, `toEnd` |
-| `chain` | 16 | `activatable` (with `desc`), `forced`, `speCount`, `responding` (`speCount` > 0), `triggers` (per activatable: an optional trigger effect), `timing`, `timingOpponent` |
+| `chain` | 16 | `activatable` (with `desc`), `forced`, `speCount`, `responding` (`speCount` > 0), `triggers` (per activatable: an optional trigger effect), `lingering` (per activatable: a continuous effect the game applies now, not an activation, e.g. a Mulcharmy's End Phase shuffle; ygopro-core lists these with the activations so their player orders them, and such a window is forced), `timing`, `timingOpponent` |
 | `card` | 15 | `candidates`, `min`, `max`, `cancelable` |
 | `tribute` | 20 | `candidates` (with `release`: how many tributes each counts as), `min` (compared with the sum of `release`), `max`, `cancelable` |
 | `unselectCard` | 26 | `candidates` (with `selected`), `min`, `max`, `cancelable`, `finishable` |

@@ -113,6 +113,11 @@ struct ResponderConfig {
     // The same MSG_SELECT_EFFECTYN (byte for byte) answered yes this many times
     // in one turn is answered no from then on (a script loop guard).
     int effectyn_repeat_limit{8};
+    // A forced chain window that lists a continuous effect the game applies at
+    // that point (select_chain_lingering_flags: a Mulcharmy's End Phase shuffle,
+    // a control switch ending) is answered with it inside process(), so the
+    // caller never sees it as a decision. Off: such windows are decision points.
+    bool apply_lingering{false};
     // Prompt messages never answered automatically (left to the caller, as a
     // decision point is).
     std::set<uint8_t> manual_msgs;
@@ -261,6 +266,9 @@ public:
     // optional trigger effect.
     json select_chain_speeds() const;
     json select_chain_trigger_flags() const;
+    json select_chain_lingering_flags() const;
+    // The first lingering candidate of the pending forced chain window, else -1.
+    int forced_lingering_index() const;
     bool select_chain_has_optional_trigger() const;
 
     // ── Decoding ──

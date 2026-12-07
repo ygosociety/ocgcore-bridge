@@ -180,6 +180,7 @@ InitOptions parse_init(const json& msg) {
         }
         if (r.contains("holdKinds")) o.responder.hold_msgs = kinds(r["holdKinds"], "responder.holdKinds");
         if (r.contains("holdTrivial")) o.responder.hold_trivial = r["holdTrivial"].get<bool>();
+        if (r.contains("applyLingering")) o.responder.apply_lingering = r["applyLingering"].get<bool>();
         if (r.contains("effectYesNoRepeatLimit")) o.responder.effectyn_repeat_limit = r["effectYesNoRepeatLimit"].get<int>();
         if (r.contains("manual")) o.responder.manual_msgs = kinds(r["manual"], "responder.manual");
         if (r.contains("defaults")) {

@@ -383,6 +383,45 @@ scenarios.extend = async (out) => {
   b.close();
 };
 
+// A forced chain window with a continuous effect the game applies (pending.lingering): two
+// "Mulcharmy" End Phase effects of a hand of 9, a Quick-Play in hand. Without
+// responder.applyLingering the window is a decision; with it the engine applies them in order
+// (3 random cards to the Deck, then nothing) and no window is left.
+scenarios.lingering = async (out) => {
+  for (const applyLingering of [false, true]) {
+    const b = startBridge();
+    await b.readyP;
+    const hand = [42141493, 84192580, 73915051, ...Array(8).fill(5053103)];
+    let st = (await b.call('init', {
+      seed: 5,
+      ...(applyLingering ? { responder: { applyLingering: true } } : {}),
+      players: [
+        { startingHand: 0, board: hand.map((code) => ({ code, loc: 2, seq: 0, pos: 10 })), main: Array(10).fill(5053103) },
+        { startingHand: 0, board: [], main: Array(10).fill(5053103) },
+      ],
+    })).state;
+    const windows = [];
+    let activated = 0;
+    for (let i = 0; i < 40 && !st.ended && st.turn === 1; i++) {
+      const p = st.pending;
+      let answer;
+      if (p.kind === 'idle') {
+        const mul = p.activatable.findIndex((a) => a.code === [42141493, 84192580][activated]);
+        if (mul >= 0) { answer = { action: 'activate', index: mul }; activated++; } else answer = { action: 'end' };
+      } else if (p.kind === 'chain') {
+        if (p.lingering.some(Boolean)) windows.push({ player: p.player, forced: p.forced, codes: p.activatable.map((a) => a.code), lingering: p.lingering });
+        const l = p.lingering.indexOf(true);
+        answer = { index: l >= 0 ? l : p.forced ? 0 : -1 };
+      }
+      const r = answer ? await b.call('respond', { answer }) : await b.call('advance', { answerFirst: true });
+      st = r.state;
+    }
+    const snap = (await b.call('snapshot')).players;
+    out.push({ applyLingering, windows, turn: st.turn, hand: snap[0].hand.length, deck: snap[0].deckCount });
+    b.close();
+  }
+};
+
 // An EDOPro-style puzzle script (init.puzzleScript).
 scenarios.luaPuzzle = async (out) => {
   const b = startBridge();

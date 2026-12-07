@@ -45,7 +45,7 @@ your integration treated a failed start in a particular way, do the same on the 
 | whose turn the engine is in, the turn count, the phase | `state.turnPlayer`, `state.turn`, `state.phase` |
 | the chain being built (where each link was activated) | `state.chain` |
 | the chain with each card where it is now | `query chain` |
-| each idle activation's spell speed; which chain candidates are optional triggers | `pending.activatableSpeed`, `pending.triggers` |
+| each idle activation's spell speed; which chain candidates are optional triggers or continuous effects applied now | `pending.activatableSpeed`, `pending.triggers`, `pending.lingering` |
 | both fields with real codes (face-down cards included) and current ATK / DEF | `snapshot` |
 | what one player may see, for a prompt (the effect asking, the boards) | `context { player }` |
 | one card's current stats | `query fieldCard` |

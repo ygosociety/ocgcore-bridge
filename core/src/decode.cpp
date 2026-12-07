@@ -107,6 +107,7 @@ json Session::prompt_json() const {
             out["speCount"] = d.spe_count;
             out["responding"] = d.spe_count != 0;
             out["triggers"] = select_chain_trigger_flags();
+            out["lingering"] = select_chain_lingering_flags();
             out["timing"] = d.hint_timing;
             out["timingOpponent"] = d.hint_timing_opp;
             break;
@@ -329,6 +330,39 @@ json Session::select_chain_trigger_flags() const {
     for (const auto& ch : static_cast<duel*>(duel_)->game_field->core.select_chains)
         flags.push_back(ch.triggering_effect && (ch.triggering_effect->type & EFFECT_TYPE_TRIGGER_O) != 0);
     return flags;
+}
+
+// A candidate that is not an activation: a continuous effect the game applies at
+// this point, e.g. the End Phase part a resolved effect left for the turn
+// (Mulcharmy Fuwalos: "during this End Phase ... shuffle"). ygopro-core lists
+// them with the activations (field::process(PhaseEvent&), cn_count) so their
+// player orders them; such a window is always forced.
+// ygopro-core field::process(PhaseEvent&) adds these as cn_count: the phase's
+// EVENT_PHASE continuous effects and the non-permanent control effects ending
+// (EFFECT_SET_CONTROL, no action type). A continuous EVENT_FREE_CHAIN effect
+// is an optional choice there (fc_count), not one of these.
+static bool is_lingering(const effect* e) {
+    if (!e) return false;
+    if (!(e->type & EFFECT_TYPE_ACTIONS)) return true;
+    return (e->type & EFFECT_TYPE_CONTINUOUS) && e->code != EVENT_FREE_CHAIN;
+}
+
+json Session::select_chain_lingering_flags() const {
+    json flags = json::array();
+    if (!duel_) return flags;
+    for (const auto& ch : static_cast<duel*>(duel_)->game_field->core.select_chains)
+        flags.push_back(is_lingering(ch.triggering_effect));
+    return flags;
+}
+
+int Session::forced_lingering_index() const {
+    if (!duel_ || pending_msg_ != MSG_SELECT_CHAIN || pending_buf_.size() < 4 || pending_buf_[3] == 0) return -1;
+    int i = 0;
+    for (const auto& ch : static_cast<duel*>(duel_)->game_field->core.select_chains) {
+        if (is_lingering(ch.triggering_effect)) return i;
+        ++i;
+    }
+    return -1;
 }
 
 bool Session::select_chain_has_optional_trigger() const {

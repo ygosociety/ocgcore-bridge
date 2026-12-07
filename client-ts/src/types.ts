@@ -65,6 +65,11 @@ export interface ChainPrompt extends PromptBase {
   responding: boolean;
   /** Per activatable entry: an optional trigger effect. */
   triggers: boolean[];
+  /**
+   * Per activatable entry: not an activation but a continuous effect the game applies now
+   * (e.g. a Mulcharmy's End Phase shuffle). Its player only orders it; the window is forced.
+   */
+  lingering: boolean[];
   /** TIMING_* hint of the window, for its player and the opponent. */
   timing: number;
   timingOpponent: number;
@@ -254,6 +259,8 @@ export interface ResponderOptions {
   ask?: [PromptKindOrAll[] | null, PromptKindOrAll[] | null];
   holdKinds?: PromptKindOrAll[];
   holdTrivial?: boolean;
+  /** A forced chain window's lingering entry (a continuous effect the game applies now) is answered while processing. */
+  applyLingering?: boolean;
   effectYesNoRepeatLimit?: number;
   /** Prompt kinds never answered automatically. */
   manual?: PromptKindOrAll[];
