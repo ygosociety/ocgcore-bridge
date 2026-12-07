@@ -401,6 +401,7 @@ scenarios.lingering = async (out) => {
       ],
     })).state;
     const windows = [];
+    let ordinary = 0, ordinaryLingering = 0;
     let activated = 0;
     for (let i = 0; i < 40 && !st.ended && st.turn === 1; i++) {
       const p = st.pending;
@@ -410,6 +411,8 @@ scenarios.lingering = async (out) => {
         if (mul >= 0) { answer = { action: 'activate', index: mul }; activated++; } else answer = { action: 'end' };
       } else if (p.kind === 'chain') {
         if (p.lingering.some(Boolean)) windows.push({ player: p.player, forced: p.forced, codes: p.activatable.map((a) => a.code), lingering: p.lingering });
+        // Every other window of the turn (the activations' chain windows, the phases'): all false.
+        else { ordinary++; if (p.lingering.length !== p.activatable.length) ordinaryLingering++; }
         const l = p.lingering.indexOf(true);
         answer = { index: l >= 0 ? l : p.forced ? 0 : -1 };
       }
@@ -417,9 +420,35 @@ scenarios.lingering = async (out) => {
       st = r.state;
     }
     const snap = (await b.call('snapshot')).players;
-    out.push({ applyLingering, windows, turn: st.turn, hand: snap[0].hand.length, deck: snap[0].deckCount });
+    out.push({ applyLingering, windows, ordinary, ordinaryLingering, turn: st.turn, hand: snap[0].hand.length, deck: snap[0].deckCount });
     b.close();
   }
+  // A forced window with no lingering entry is left alone: a Spirit monster's mandatory End Phase
+  // return (Yata-Garasu, a trigger, not a continuous effect) stays the caller's window.
+  const b = startBridge();
+  await b.readyP;
+  let st = (await b.call('init', {
+    responder: { applyLingering: true },
+    players: [
+      { startingHand: 0, board: [{ code: 3078576, loc: 2, seq: 0, pos: 10 }], main: Array(10).fill(5053103) },
+      { startingHand: 0, board: [], main: Array(10).fill(5053103) },
+    ],
+  })).state;
+  const seen = [];
+  for (let i = 0; i < 30 && !st.ended && st.turn === 1; i++) {
+    const p = st.pending;
+    let answer;
+    if (p.kind === 'idle') answer = p.summonable.length ? { action: 'summon', index: 0 } : { action: 'end' };
+    else if (p.kind === 'chain') {
+      if (p.activatable.some((a) => a.code === 3078576)) seen.push({ forced: p.forced, codes: p.activatable.map((a) => a.code), lingering: p.lingering });
+      answer = { index: p.forced ? 0 : -1 };
+    }
+    const r = answer ? await b.call('respond', { answer }) : await b.call('advance', { answerFirst: true });
+    st = r.state;
+  }
+  const snap = (await b.call('snapshot')).players;
+  out.push({ forcedTrigger: seen, yataInHand: snap[0].hand.some((c) => c?.code === 3078576) });
+  b.close();
 };
 
 // An EDOPro-style puzzle script (init.puzzleScript).

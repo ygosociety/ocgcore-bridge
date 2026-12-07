@@ -6,13 +6,14 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
 
 ### Added
 - `chain` prompts carry `lingering`: per activatable entry, true when it is not an activation but
-  a continuous effect the game applies now (ygopro-core lists those with the activations of a
-  phase's window so their player can order them, and makes the window forced). Example: the
-  End Phase shuffle a resolved Mulcharmy effect leaves for the turn. A client can apply such an
-  entry for its player instead of offering it as an activation.
+  a phase's continuous effect (an `EVENT_PHASE` continuous effect, e.g. the End Phase shuffle a
+  resolved Mulcharmy effect leaves for the turn). ygopro-core lists those with the activations of
+  the phase's window so their player can order them, and makes the window forced.
 - `init.responder.applyLingering` (default false): such a forced window is answered with its
-  first `lingering` entry while processing, so the game applies the effect itself and the
-  caller never sees the window as a decision.
+  first `lingering` entry (the engine's list order, i.e. registration order) while processing, so
+  the game applies the effect itself and the caller never sees the window as a decision; the
+  window comes back for the caller with whatever else was in it. At most 64 such answers per
+  processing step (logged, then the window is left to the caller).
 
 ## 0.1.3
 

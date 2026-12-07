@@ -337,14 +337,17 @@ json Session::select_chain_trigger_flags() const {
 // (Mulcharmy Fuwalos: "during this End Phase ... shuffle"). ygopro-core lists
 // them with the activations (field::process(PhaseEvent&), cn_count) so their
 // player orders them; such a window is always forced.
-// ygopro-core field::process(PhaseEvent&) adds these as cn_count: the phase's
-// EVENT_PHASE continuous effects and the non-permanent control effects ending
-// (EFFECT_SET_CONTROL, no action type). A continuous EVENT_FREE_CHAIN effect
-// is an optional choice there (fc_count), not one of these.
+// ygopro-core field::process(PhaseEvent&) adds a phase's EVENT_PHASE continuous
+// effects (cn_count) to that phase's window: an effect a resolved effect left
+// for the turn ("during this End Phase ...", a Mulcharmy's shuffle). Only those
+// are lingering: the game applies them, the order between several of them is
+// the engine's own list order (their registration order, as field_id grows).
+// The other cn_count entries (a non-permanent control switch ending, no action
+// type) and a continuous EVENT_FREE_CHAIN effect (an optional choice, fc_count)
+// stay decisions for the caller, as before.
 static bool is_lingering(const effect* e) {
-    if (!e) return false;
-    if (!(e->type & EFFECT_TYPE_ACTIONS)) return true;
-    return (e->type & EFFECT_TYPE_CONTINUOUS) && e->code != EVENT_FREE_CHAIN;
+    if (!e || !(e->type & EFFECT_TYPE_CONTINUOUS)) return false;
+    return e->code > EVENT_PHASE && e->code < EVENT_PHASE_START; // EVENT_PHASE + PHASE_*
 }
 
 json Session::select_chain_lingering_flags() const {

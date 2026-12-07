@@ -345,12 +345,17 @@ void Session::submit(const std::vector<uint8_t>& response) {
     response_ready_ = true;
 }
 
+// responder.applyLingering answers per process() call at most (a phase lists a
+// handful; more means an effect that never leaves the list).
+static constexpr int kMaxLingeringApplied = 64;
+
 void Session::process() {
     if (!duel_) return;
     // A prompt nobody answered: running the engine would make it re-read the
     // previous (stale) response for this prompt.
     if (pending_msg_ != 0 && !response_ready_) return;
     response_ready_ = false;
+    int applied = 0;
     for (;;) {
         int status = OCG_DuelProcess(static_cast<OCG_Duel>(duel_));
         uint32_t len = 0;
@@ -362,6 +367,12 @@ void Session::process() {
         // (the window comes back without it, or ends, as ygopro-core runs it).
         const int lingering = responder_.apply_lingering ? forced_lingering_index() : -1;
         if (lingering < 0) break;
+        // A malformed effect that stays listed after it was applied: stop and
+        // leave the window to the caller instead of looping.
+        if (++applied > kMaxLingeringApplied) {
+            std::fprintf(stderr, "[ocgcore-bridge] applyLingering: still a lingering entry after %d answers in one process(); left to the caller\n", kMaxLingeringApplied);
+            break;
+        }
         const auto response = encode_i32(lingering);
         OCG_DuelSetResponse(static_cast<OCG_Duel>(duel_), response.data(), static_cast<uint32_t>(response.size()));
     }

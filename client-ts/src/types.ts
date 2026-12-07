@@ -66,8 +66,8 @@ export interface ChainPrompt extends PromptBase {
   /** Per activatable entry: an optional trigger effect. */
   triggers: boolean[];
   /**
-   * Per activatable entry: not an activation but a continuous effect the game applies now
-   * (e.g. a Mulcharmy's End Phase shuffle). Its player only orders it; the window is forced.
+   * Per activatable entry: not an activation but a phase's EVENT_PHASE continuous effect, which the
+   * game applies (e.g. a Mulcharmy's End Phase shuffle). Its player only orders it; the window is forced.
    */
   lingering: boolean[];
   /** TIMING_* hint of the window, for its player and the opponent. */
