@@ -172,8 +172,12 @@ void Session::reset_state() {
     targets_ = json::array();
     negations_ = json::array();
     confirmed_ = json::array();
+    options_ = json::array();
     messages_ = json::array();
     last_chaining_ = nullptr;
+    activating_ = nullptr;
+    activating_option_ = false;
+    activation_queued_ = false;
     turn_count_ = 0;
     phase_ = 0;
     chain_ended_ = false;
@@ -424,6 +428,24 @@ void Session::parse_messages(const uint8_t* buf, uint32_t len) {
             } else if (t == MSG_HINT && msg_size >= 11 && p[1] == HINT_SELECTMSG) {
                 // [type][hint type u8][player u8][desc u64]
                 std::memcpy(&select_hint_[p[2] & 1], p + 3, 8);
+            } else if (t == MSG_HINT && msg_size >= 11 && p[1] == HINT_OPSELECTED) {
+                // The option a player chose (Duel.SelectOption / SelectEffect: "Activate 1 of
+                // these effects"), shown to the opponent. Kept when it is chosen while a link is
+                // activated (its cost / target) and is not the link's own description
+                // (Cost.HintSelectedEffect shows that one): the first such option per link.
+                uint64_t option;
+                std::memcpy(&option, p + 3, 8);
+                if (!activating_.is_null() && !activating_option_ && std::to_string(option) != activating_.value("desc", std::string())) {
+                    activating_option_ = true;
+                    if (visible) {
+                        if (activation_queued_ && !activations_.empty()) activations_.back()["option"] = std::to_string(option);
+                        // A caller that never takes this queue keeps only the latest 64.
+                        if (options_.size() >= 64) options_.erase(options_.begin());
+                        options_.push_back({{"by", activating_}, {"player", p[2]}, {"option", std::to_string(option)}});
+                    }
+                }
+            } else if (t == MSG_CHAINED) {
+                activating_ = nullptr;
             } else if (t == MSG_NEW_TURN) {
                 engine_turn_player_ = static_cast<int>(p[1]);
                 effectyn_yeses_.clear();
@@ -435,12 +457,24 @@ void Session::parse_messages(const uint8_t* buf, uint32_t len) {
                 phase_ = phase;
             } else if (t == MSG_CHAINING && msg_size >= 21) {
                 // [type][code u32][card loc_info: ctrl u8, loc u8, seq u32, pos u32]
-                // [triggering ctrl u8][triggering loc u8][triggering seq u32]...
+                // [triggering ctrl u8][triggering loc u8][triggering seq u32]
+                // [effect description u64][chain size u32]
                 uint32_t code, seq;
                 std::memcpy(&code, p + 1, 4);
                 std::memcpy(&seq, p + 17, 4);
                 json entry = {{"code", code}, {"ctrl", p[15]}, {"loc", p[16]}, {"seq", seq},
                               {"turn", turn_count_}, {"phase", phase_}};
+                if (msg_size >= 29) {
+                    // The chain link's effect description, as the activation lists give it
+                    // ("desc", a decimal string: a u64 does not fit a JavaScript number).
+                    uint64_t desc;
+                    std::memcpy(&desc, p + 21, 8);
+                    entry["desc"] = std::to_string(desc);
+                }
+                activating_ = {{"code", code}, {"ctrl", p[15]}, {"loc", p[16]}, {"seq", seq}};
+                if (entry.contains("desc")) activating_["desc"] = entry["desc"];
+                activating_option_ = false;
+                activation_queued_ = visible;
                 if (visible && chain_ended_ && chain_start_snapshots_) entry["field"] = snapshot();
                 chain_ended_ = false;
                 last_chaining_ = {{"code", code}, {"ctrl", p[15]}, {"loc", p[16]}, {"seq", seq}};
@@ -521,10 +555,14 @@ static json drain(json& queue) {
     return out;
 }
 
-json Session::take_activations() { return drain(activations_); }
+json Session::take_activations() {
+    activation_queued_ = false;
+    return drain(activations_);
+}
 json Session::take_targets() { return drain(targets_); }
 json Session::take_negations() { return drain(negations_); }
 json Session::take_confirmed() { return drain(confirmed_); }
+json Session::take_options() { return drain(options_); }
 json Session::take_messages() { return drain(messages_); }
 
 } // namespace ocgbridge

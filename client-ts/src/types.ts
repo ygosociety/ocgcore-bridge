@@ -168,6 +168,8 @@ export interface ChainLink {
   ctrl: number;
   loc: number;
   seq: number;
+  /** The link's effect description (a decimal string). From 0.1.5; absent on queue entries other than activations. */
+  desc?: string;
 }
 
 export interface DuelState {
@@ -356,6 +358,10 @@ export interface PromptContext {
 export interface Activation extends ChainLink {
   turn: number;
   phase: number;
+  /** The chain link's effect description (MSG_CHAINING), a decimal string like ActivationRef.desc. From 0.1.5. */
+  desc?: string;
+  /** The option the activation chose ("Activate 1 of these effects"), a decimal desc string. From 0.1.5. */
+  option?: string;
   field?: [PlayerSnapshot, PlayerSnapshot];
 }
 
@@ -365,6 +371,8 @@ export interface Queues {
   negations?: Array<ChainLink & { link: number; kind: 'activation' | 'effect' }>;
   confirmed?: Array<ChainLink & { to: number }>;
   messages?: Array<{ msg: number; raw: string }>;
+  /** HINT_OPSELECTED while a link was activated: the option it chose. From 0.1.5. */
+  options?: Array<{ by: ChainLink & { desc?: string }; player: number; option: string }>;
 }
 
 export type QueueName = keyof Queues;

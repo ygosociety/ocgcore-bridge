@@ -285,10 +285,11 @@ public:
     json state_json() const;
 
     // ── Event queues (drained on read) ──
-    json take_activations();  // MSG_CHAINING: {code, ctrl, loc, seq, turn, phase[, field]}
+    json take_activations();  // MSG_CHAINING: {code, ctrl, loc, seq, turn, phase, desc[, field]}
     json take_targets();      // MSG_BECOME_TARGET: {by, player, targets}
     json take_negations();    // MSG_CHAIN_NEGATED / DISABLED: {link, kind, code, ctrl, loc, seq}
     json take_confirmed();    // MSG_CONFIRM_CARDS: {code, ctrl, loc, seq, to}
+    json take_options();      // HINT_OPSELECTED while a link is activated: {by, player, option}
     json take_messages();     // every engine message: {msg, raw} (set_record_messages)
 
     const CardDatabase* cards() const { return cards_; }
@@ -353,6 +354,12 @@ private:
     json targets_ = json::array();
     json negations_ = json::array();
     json confirmed_ = json::array();
+    json options_ = json::array();
+    // Between a link's MSG_CHAINING and its MSG_CHAINED: the link, its option chosen yet, and
+    // whether its activations_ entry is still queued (the back one).
+    json activating_ = nullptr;
+    bool activating_option_{false};
+    bool activation_queued_{false};
     json messages_ = json::array();
     json last_chaining_ = nullptr;
     // Set by answer_pending for the Answered log.

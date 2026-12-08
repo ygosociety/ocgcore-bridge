@@ -451,6 +451,113 @@ scenarios.lingering = async (out) => {
   b.close();
 };
 
+// Which effect each activation used (activations' desc, from MSG_CHAINING): a face-up Mind Shuffle
+// (a Continuous Trap with two effects on the field) uses its first effect, a Set one is activated
+// as a card (no description), and each desc is the one of the activatable entry answered.
+scenarios.chainingDesc = async (out) => {
+  const b = startBridge();
+  await b.readyP;
+  let st = (await b.call('init', {
+    players: [
+      { startingHand: 0, board: [
+        { code: 24749710, loc: 8, seq: 0, pos: 1 },
+        { code: 24749710, loc: 8, seq: 1, pos: 10 },
+        { code: 5053103, loc: 2, seq: 0, pos: 10 },
+      ], main: [50073633, 50073633, 5053103, 5053103, 5053103] },
+      { startingHand: 0, board: [], main: Array(10).fill(5053103) },
+    ],
+  })).state;
+  await b.call('take');
+  const used = [];
+  for (let i = 0; i < 30 && !st.ended && st.turn === 1 && used.length < 2; i++) {
+    const p = st.pending;
+    let answer;
+    const k = (p.kind === 'idle' || p.kind === 'chain') && p.player === 0
+      ? p.activatable.findIndex((a) => a.code === 24749710 && a.seq === [0, 1][used.length]) : -1;
+    if (k >= 0) {
+      const a = p.activatable[k];
+      used.push({ kind: p.kind, seq: a.seq, entryDesc: a.desc });
+      answer = p.kind === 'idle' ? { action: 'activate', index: k } : { index: k };
+    } else if (p.kind === 'idle') answer = { action: 'end' };
+    else if (p.kind === 'chain') answer = { index: p.forced ? 0 : -1 };
+    const r = answer ? await b.call('respond', { answer }) : await b.call('advance', { answerFirst: true });
+    st = r.state;
+    if (k >= 0) {
+      const acts = (await b.call('take', { queues: ['activations'] })).activations;
+      used[used.length - 1].activations = acts.map((a) => ({ code: a.code, loc: a.loc, seq: a.seq, desc: a.desc, option: a.option ?? null }));
+    }
+  }
+  out.push({ used, firstEffect: String(24749710 * 2 ** 20), same: used.every((u) => u.activations?.[0]?.desc === u.entryDesc) });
+  b.close();
+  // Its second effect, in answer to the opponent's activation (their own Mind Shuffle's first):
+  // return Black Chaos the Ultimate Magical Swordsman, Special Summon Magician of Dark Chaos.
+  const b2 = startBridge();
+  await b2.readyP;
+  st = (await b2.call('init', {
+    players: [
+      { startingHand: 0, board: [
+        { code: 24749710, loc: 8, seq: 0, pos: 1 },
+        { code: 98684220, loc: 4, seq: 0, pos: 1 },
+        { code: 44001993, loc: 2, seq: 0, pos: 10 },
+      ], main: Array(5).fill(5053103) },
+      { startingHand: 0, board: [
+        { code: 24749710, loc: 8, seq: 0, pos: 1 },
+        { code: 5053103, loc: 2, seq: 0, pos: 10 },
+      ], main: [50073633, ...Array(4).fill(5053103)] },
+    ],
+  })).state;
+  await b2.call('take');
+  const steps = [];
+  for (let i = 0; i < 30 && !st.ended && st.turn === 1 && steps.length < 2; i++) {
+    const p = st.pending;
+    let answer;
+    // Player 1 first (its first effect), then player 0 (its second effect, the only one it may use then).
+    const want = steps.length === 0 ? 1 : 0;
+    const k = p.kind === 'chain' && p.player === want ? p.activatable.findIndex((a) => a.code === 24749710) : -1;
+    if (k >= 0) {
+      steps.push({ player: p.player, entryDesc: p.activatable[k].desc });
+      answer = { index: k };
+    } else if (p.kind === 'idle') answer = { action: 'end' };
+    else if (p.kind === 'chain') answer = { index: p.forced ? 0 : -1 };
+    const r = answer ? await b2.call('respond', { answer }) : await b2.call('advance', { answerFirst: true });
+    st = r.state;
+    if (k >= 0) steps[steps.length - 1].activations = (await b2.call('take', { queues: ['activations'] })).activations.map((a) => ({ code: a.code, ctrl: a.ctrl, desc: a.desc, option: a.option ?? null }));
+  }
+  out.push({ steps, secondEffect: String(24749710 * 2 ** 20 + 1) });
+  b2.close();
+};
+
+// The option an activation chose ("Activate 1 of these effects"): Vidolium's Pendulum Effect, each
+// option in turn (responder.defaults.option), on the activation entry (option) and in the options queue.
+scenarios.chainingOption = async (out) => {
+  for (const option of [0, 1]) {
+    const b = startBridge();
+    await b.readyP;
+    let st = (await b.call('init', {
+      responder: { defaults: { option: { option } } },
+      puzzleScript: path.join(here, '../fixtures/vidolium.lua'),
+    })).state;
+    await b.call('take');
+    let row = null;
+    for (let i = 0; i < 30 && !st.ended && st.turn === 1 && !row; i++) {
+      const p = st.pending;
+      let answer;
+      const k = p.kind === 'idle' ? p.activatable.findIndex((a) => a.code === 70488851) : -1;
+      if (k >= 0) answer = { action: 'activate', index: k };
+      else if (p.kind === 'idle') answer = { action: 'end' };
+      else if (p.kind === 'chain') answer = { index: p.forced ? 0 : -1 };
+      const r = answer ? await b.call('respond', { answer }) : await b.call('advance', { answerFirst: true });
+      st = r.state;
+      if (k >= 0) {
+        const q = await b.call('take', { queues: ['activations', 'options'] });
+        row = { option, entryDesc: p.activatable[k].desc, activations: q.activations.map((a) => ({ code: a.code, desc: a.desc, option: a.option ?? null })), options: q.options };
+      }
+    }
+    out.push({ ...row, strings: [String(70488851 * 2 ** 20 + 4), String(70488851 * 2 ** 20 + 5)] });
+    b.close();
+  }
+};
+
 // An EDOPro-style puzzle script (init.puzzleScript).
 scenarios.luaPuzzle = async (out) => {
   const b = startBridge();

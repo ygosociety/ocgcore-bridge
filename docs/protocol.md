@@ -173,7 +173,7 @@ A new `init` destroys the session's previous duel. Card data stays loaded.
 | `pending` | the last prompt the engine sent (a Prompt, below); it stays set once answered, until the next one |
 | `responseReady` | an answer is waiting for the engine to read it |
 | `turn`, `turnPlayer`, `phase` | from `MSG_NEW_TURN` / `MSG_NEW_PHASE` (turns counted from 1, `turnPlayer` -1 and `phase` 0 before the first) |
-| `chain` | the chain being built, link 1 first: `{ code, ctrl, loc, seq }` where each link was activated |
+| `chain` | the chain being built, link 1 first: `{ code, ctrl, loc, seq, desc }` where each link was activated, `desc` its effect's description (decimal string, from 0.1.5) |
 
 ### Prompts
 
@@ -371,7 +371,7 @@ counts, and the viewer's own hand codes.
 
 ```json
 {"id":13,"type":"take","queues":["activations","targets"]}
-{"id":13,"ok":true,"result":{"activations":[{"code":26202165,"ctrl":0,"loc":16,"phase":4,"seq":0,"turn":1}],
+{"id":13,"ok":true,"result":{"activations":[{"code":26202165,"ctrl":0,"loc":16,"phase":4,"seq":0,"turn":1,"desc":"27474961367040"}],
   "targets":[{"by":{"code":12580477,"ctrl":0,"loc":8,"seq":2},"player":0,"targets":[{"code":89631139,"ctrl":1,"loc":4,"seq":0}]}]}}
 ```
 
@@ -379,7 +379,8 @@ Drains the queues named (default: all). Each queue holds what came since it was 
 
 | Queue | From | Entry |
 |---|---|---|
-| `activations` | `MSG_CHAINING` | `{ code, ctrl, loc, seq, turn, phase, field? }` |
+| `activations` | `MSG_CHAINING` | `{ code, ctrl, loc, seq, turn, phase, desc, field? }`: `desc` is the chain link's effect description (a decimal string, as an activation list entry's `desc`: `code << 20 \| n` for the card's string n, 0 for a card activation without one); `option`: the option the activation chose (`HINT_OPSELECTED` while the link is activated, e.g. "Activate 1 of these effects", a decimal string), when it was chosen before the entry was taken |
+| `options` | `HINT_OPSELECTED` | `{ by: { code, ctrl, loc, seq, desc }, player, option }`: the option a link chose while it was activated (its cost / target), other than its own description; kept even when its `activations` entry was taken before the choice (a held `option` prompt); the latest 64 |
 | `targets` | `MSG_BECOME_TARGET` | `{ by, player, targets }`: the activation they belong to, who targets, the cards where they are |
 | `negations` | `MSG_CHAIN_NEGATED` / `MSG_CHAIN_DISABLED` | `{ link, kind: "activation" \| "effect", code, ctrl, loc, seq }` |
 | `confirmed` | `MSG_CONFIRM_CARDS` | `{ code, ctrl, loc, seq, to }` |
@@ -402,7 +403,7 @@ A named query: `args` in, `value` out. Built in:
 |---|---|---|
 | `card` | `{ code }` | the card's data as loaded (`type`, `atk`, `def`, `level`, `race`, `attribute`, scales, `linkMarker`, `setcodes`, `alias`), or `null` |
 | `fieldCard` | `{ ctrl, loc, seq }` | the card at that place now: `code`, `alias`, place, `pos`, `owner`, `type`, and in a Monster Zone its current `atk`, `def`, `level`, `rank`, `link`, `attribute`, `race`, `overlay`; `null` when empty |
-| `chain` | | the chain's cards where they are now (`{ code, ctrl, loc, seq }` per link) |
+| `chain` | | the chain's cards where they are now (`{ code, ctrl, loc, seq, desc }` per link) |
 
 `card` works before `init`. A server built on the server library adds its own
 ([extending.md](extending.md)); `hello.queries` lists them. Errors: `unknown_query`, `bad_request`.

@@ -551,8 +551,8 @@ json Server::dispatch(const std::string& type, const json& msg) {
     if (type == "snapshot") return {{"players", session_.snapshot()}};
     if (type == "context") return session_.context(msg.value("player", -1));
     if (type == "take") {
-        static const char* ALL[] = {"activations", "targets", "negations", "confirmed", "messages"};
-        json which = msg.value("queues", json::array({"activations", "targets", "negations", "confirmed", "messages"}));
+        static const char* ALL[] = {"activations", "targets", "negations", "confirmed", "messages", "options"};
+        json which = msg.value("queues", json::array({"activations", "targets", "negations", "confirmed", "messages", "options"}));
         json out = json::object();
         for (const auto& q : which) {
             const std::string name = q.is_string() ? q.get<std::string>() : "";
@@ -561,6 +561,7 @@ json Server::dispatch(const std::string& type, const json& msg) {
             else if (name == ALL[2]) out[name] = session_.take_negations();
             else if (name == ALL[3]) out[name] = session_.take_confirmed();
             else if (name == ALL[4]) out[name] = session_.take_messages();
+            else if (name == ALL[5]) out[name] = session_.take_options();
             else throw Error("bad_request", "unknown queue: " + q.dump());
         }
         return out;

@@ -385,6 +385,7 @@ json Session::chain_links() const {
             {"ctrl", ch.triggering_controler},
             {"loc",  ch.triggering_location},
             {"seq",  ch.triggering_sequence},
+            {"desc", std::to_string(ch.triggering_effect ? ch.triggering_effect->description : 0)},
         });
     }
     return links;
@@ -396,7 +397,8 @@ json Session::chain_cards_now() const {
     for (const auto& ch : static_cast<duel*>(duel_)->game_field->core.current_chain) {
         card* h = ch.triggering_effect ? ch.triggering_effect->get_handler() : nullptr;
         if (!h) continue;
-        chain.push_back({{"code", h->data.code}, {"ctrl", h->current.controler}, {"loc", h->current.location}, {"seq", h->current.sequence}});
+        chain.push_back({{"code", h->data.code}, {"ctrl", h->current.controler}, {"loc", h->current.location}, {"seq", h->current.sequence},
+                         {"desc", std::to_string(ch.triggering_effect->description)}});
     }
     return chain;
 }

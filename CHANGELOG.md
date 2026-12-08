@@ -2,6 +2,22 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## 0.1.5
+
+### Added
+- `activations` entries carry `desc`: the effect description `MSG_CHAINING` reports for the chain
+  link (a decimal string, like an activation list entry's `desc`), so a caller can tell which of a
+  card's effects was activated (two effects of one face-up Continuous Trap, a hand and a GY effect).
+- `state.chain` and a prompt context's `chain` links carry `desc` too (the link's effect).
+- The option an activation chose ("Activate 1 of these effects": `Duel.SelectOption` /
+  `SelectEffect` in its cost or target, reported by `HINT_OPSELECTED`): `option` on its
+  `activations` entry while that is still queued, and a new `options` queue
+  (`{ by, player, option }`) that keeps it when the entry was taken first. The link's own
+  description (`Cost.HintSelectedEffect`) is not an option. Choices made while the link resolves
+  are not reported.
+- Golden scenarios `chainingDesc` (Mind Shuffle: both effects, a Set card activation) and
+  `chainingOption` (Vidolium's Pendulum Effect, each option).
+
 ## 0.1.4
 
 ### Added
