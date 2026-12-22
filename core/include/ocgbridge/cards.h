@@ -21,8 +21,7 @@ struct CardEntry {
     uint32_t type{0};
     int32_t  attack{0};
     int32_t  defense{0};
-    // As handed to the engine's card reader. The JSON source packs the scales
-    // the way it always has: (lscale << 24) | (rscale << 16) | level.
+    // The Level / Rank / Link Rating alone; the scales are lscale and rscale.
     uint32_t level{0};
     uint64_t race{0};
     uint32_t attribute{0};
@@ -32,13 +31,15 @@ struct CardEntry {
     uint32_t alias{0};
     // Archetype setcodes (Card:IsSetCard), at most four.
     std::vector<uint16_t> setcodes;
-    // The JSON source packs the scales into `level` (see above); a .cdb entry
-    // passes `level` as is.
-    bool pack_scales{true};
+    // Hand the engine (lscale << 24) | (rscale << 16) | level instead of
+    // `level`. The engine takes that whole number as the Level, so no source
+    // sets it.
+    bool pack_scales{false};
 };
 
 struct JsonSourceOptions {
-    // The setcodes supplement ({ "setcodes", "aliases", "tokens" }); empty = none.
+    // The setcodes supplement ({ "setcodes", "aliases", "tokens", "stats",
+    // "typeBits" }); empty = none.
     std::string setcodes_json;
     // archetype_setcode_constants.lua of the card scripts: an archetype NAME
     // ("Elemental HERO") becomes SET_ELEMENTAL_HERO's value when the supplement

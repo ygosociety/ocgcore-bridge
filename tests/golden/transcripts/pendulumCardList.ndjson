@@ -1,0 +1,5 @@
+{"code":15146890,"level":4,"lscale":1,"rscale":1}
+{"code":51531505,"level":7,"lscale":8,"rscale":8}
+{"code":17390179,"level":4,"lscale":7,"rscale":7}
+{"normalSummon":[17390179,69140098],"spSummon":[{"code":51531505,"loc":8,"seq":0}]}
+{"offered":[17390179,46986414,69140098],"field":[{"code":46986414,"level":7,"atk":2500},{"code":69140098,"level":4,"atk":1900},{"code":17390179,"level":4,"atk":1800}],"hand":[89631139]}

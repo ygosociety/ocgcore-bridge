@@ -97,10 +97,11 @@ process is a fork. `pid`: its process id. `queries`: the names `query` answers.
 
 Sources add up; a card already loaded keeps its first entry. The JSON source reads `id`, `alias`,
 `type` (+ `race` for Spells / Traps, `typeline` for monster sub-types), `race`, `attribute`,
-`atk`, `def`, `level`, `linkval`, `linkmarkers`, `archetype` and `card_images` (alternate
-artworks: each one becomes a card aliased to the original). The supplement adds real setcodes,
-aliases and token entries; without setcodes for a card, its `archetype` name is matched against
-the scripts' `SET_*` constants.
+`atk`, `def`, `level`, `scale` (both Pendulum Scales; `lscale` / `rscale` win), `linkval`,
+`linkmarkers`, `archetype` and `card_images` (alternate artworks: each one becomes a card aliased
+to the original). The supplement adds real setcodes, aliases, token entries, the stats of Traps
+that become monsters and type bits the list lacks; without a setcodes entry for a card, its
+`archetype` name is matched against the scripts' `SET_*` constants (an empty entry: no archetype).
 
 ### `init`
 

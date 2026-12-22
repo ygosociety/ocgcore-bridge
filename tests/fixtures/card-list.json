@@ -1,0 +1,14 @@
+{
+  "data": [
+    {"id": 15146890, "name": "Dragonpulse Magician", "typeline": ["Spellcaster", "Pendulum", "Normal"], "type": "Pendulum Normal Monster", "race": "Spellcaster", "atk": 1800, "def": 900, "level": 4, "attribute": "EARTH", "archetype": "Magician", "scale": 1},
+    {"id": 51531505, "name": "Dragonpit Magician", "typeline": ["Spellcaster", "Pendulum", "Normal"], "type": "Pendulum Normal Monster", "race": "Spellcaster", "atk": 900, "def": 2700, "level": 7, "attribute": "WATER", "archetype": "Magician", "scale": 8},
+    {"id": 17390179, "name": "Flash Knight", "typeline": ["Warrior", "Pendulum", "Normal"], "type": "Pendulum Normal Monster", "race": "Warrior", "atk": 1800, "def": 600, "level": 4, "attribute": "LIGHT", "scale": 7},
+    {"id": 69140098, "name": "Gemini Elf", "typeline": ["Spellcaster", "Normal"], "type": "Normal Monster", "race": "Spellcaster", "atk": 1900, "def": 900, "level": 4, "attribute": "EARTH"},
+    {"id": 46986414, "name": "Dark Magician", "typeline": ["Spellcaster", "Normal"], "type": "Normal Monster", "race": "Spellcaster", "atk": 2500, "def": 2100, "level": 7, "attribute": "DARK", "archetype": "Dark Magician"},
+    {"id": 89631139, "name": "Blue-Eyes White Dragon", "typeline": ["Dragon", "Normal"], "type": "Normal Monster", "race": "Dragon", "atk": 3000, "def": 2500, "level": 8, "attribute": "LIGHT", "archetype": "Blue-Eyes"},
+    {"id": 28649820, "name": "Embodiment of Apophis", "type": "Trap Card", "race": "Continuous"},
+    {"id": 17418745, "name": "Photon Token", "type": "Token", "race": "Thunder", "archetype": "Photon"},
+    {"id": 213326, "name": "E - Emergency Call", "type": "Spell Card", "race": "Normal", "archetype": "Elemental HERO"},
+    {"id": 6480253, "name": "Wroughtweiler", "typeline": ["Machine", "Effect"], "type": "Effect Monster", "race": "Machine", "atk": 800, "def": 1200, "level": 3, "attribute": "EARTH", "archetype": "Elemental HERO"}
+  ]
+}

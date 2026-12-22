@@ -44,12 +44,33 @@ std::unordered_map<std::string, uint16_t> load_archetype_constants(const std::st
 }
 
 // The setcodes supplement (tools/gen_setcodes.py): { "setcodes": { "<code>": [setcode, ...] },
-// "aliases": { "<code>": alias }, "tokens": { "<code>": [type, atk, def, level, race, attribute] } }.
+// "aliases": { "<code>": alias }, "tokens": { "<code>": [type, atk, def, level, race, attribute] },
+// "stats": { "<code>": [atk, def, level, race, attribute] }, "typeBits": { "<code>": bits } }.
+// An empty setcode list: the card is in no archetype.
 struct Supplement {
     std::unordered_map<uint32_t, std::vector<uint16_t>> setcodes;
     std::unordered_map<uint32_t, uint32_t> aliases;
-    std::vector<CardEntry> tokens;
+    std::unordered_map<uint32_t, CardEntry> tokens;
+    std::unordered_map<uint32_t, CardEntry> stats;
+    std::unordered_map<uint32_t, uint32_t> type_bits;
 };
+
+// [atk, def, level, race, attribute] from v[at] on.
+void read_stats(const json& v, size_t at, CardEntry& e) {
+    e.attack    = v[at].get<int32_t>();
+    e.defense   = v[at + 1].get<int32_t>();
+    e.level     = v[at + 2].get<uint32_t>();
+    e.race      = v[at + 3].get<uint64_t>();
+    e.attribute = v[at + 4].get<uint32_t>();
+}
+
+void copy_stats(const CardEntry& from, CardEntry& to) {
+    to.attack    = from.attack;
+    to.defense   = from.defense;
+    to.level     = from.level;
+    to.race      = from.race;
+    to.attribute = from.attribute;
+}
 
 Supplement load_supplement(const std::string& path) {
     Supplement s;
@@ -67,21 +88,23 @@ Supplement load_supplement(const std::string& path) {
             std::vector<uint16_t> codes;
             for (const auto& v : list)
                 if (v.is_number_unsigned() && v.get<uint32_t>() <= 0xFFFF && codes.size() < 4) codes.push_back(static_cast<uint16_t>(v.get<uint32_t>()));
-            if (!codes.empty()) s.setcodes[static_cast<uint32_t>(std::stoul(code))] = std::move(codes);
+            s.setcodes[static_cast<uint32_t>(std::stoul(code))] = std::move(codes);
         }
         const json token_table = doc.value("tokens", json::object());
         for (const auto& [code, v] : token_table.items()) {
             if (!v.is_array() || v.size() < 6) continue;
             CardEntry t;
-            t.code      = static_cast<uint32_t>(std::stoul(code));
-            t.type      = v[0].get<uint32_t>();
-            t.attack    = v[1].get<int32_t>();
-            t.defense   = v[2].get<int32_t>();
-            t.level     = v[3].get<uint32_t>();
-            t.race      = v[4].get<uint64_t>();
-            t.attribute = v[5].get<uint32_t>();
-            s.tokens.push_back(t);
+            t.code = static_cast<uint32_t>(std::stoul(code));
+            t.type = v[0].get<uint32_t>();
+            read_stats(v, 1, t);
+            s.tokens[t.code] = t;
         }
+        const json stats_table = doc.value("stats", json::object());
+        for (const auto& [code, v] : stats_table.items())
+            if (v.is_array() && v.size() >= 5) read_stats(v, 0, s.stats[static_cast<uint32_t>(std::stoul(code))]);
+        const json type_bits = doc.value("typeBits", json::object());
+        for (const auto& [code, bits] : type_bits.items())
+            if (bits.is_number_unsigned()) s.type_bits[static_cast<uint32_t>(std::stoul(code))] = bits.get<uint32_t>();
         const json aliases = doc.value("aliases", json::object());
         for (const auto& [code, alias] : aliases.items())
             if (alias.is_number_unsigned() && alias.get<uint32_t>()) s.aliases[static_cast<uint32_t>(std::stoul(code))] = alias.get<uint32_t>();
@@ -247,6 +270,21 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
         if (it == obj.end() || it->is_null()) return decltype(def)(def);
         return it->get<decltype(def)>();
     };
+    // A scale can be a string ("4"); anything that is not a number reads as absent.
+    auto scale_field = [](const json& obj, const char* key, uint32_t def) {
+        auto it = obj.find(key);
+        if (it == obj.end()) return def;
+        if (it->is_number()) return it->get<uint32_t>();
+        if (!it->is_string()) return def;
+        const std::string s = it->get<std::string>();
+        const bool digits = !s.empty() && s.size() <= 2 && s.find_first_not_of("0123456789") == std::string::npos;
+        return digits ? static_cast<uint32_t>(std::stoul(s)) : def;
+    };
+    // Null reads as absent: a card with one null string would otherwise be dropped.
+    auto str_field = [](const json& obj, const char* key) {
+        auto it = obj.find(key);
+        return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string{};
+    };
 
     const auto archetypes = load_archetype_constants(opts.archetype_constants);
     const Supplement sup = load_supplement(opts.setcodes_json);
@@ -270,14 +308,17 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
             }
             e.attack      = int_field(card, "atk",        0);
             e.defense     = int_field(card, "def",        0);
+            if (e.attack < 0) e.attack = -2;   // "?": -1 in the list, -2 for the engine's scripts
+            if (e.defense < 0) e.defense = -2;
             e.level       = int_field(card, "level",      0u);
-            e.lscale      = int_field(card, "lscale",     0u);
-            e.rscale      = int_field(card, "rscale",     0u);
+            const uint32_t scale = scale_field(card, "scale", 0u); // one number: both scales
+            e.lscale      = scale_field(card, "lscale",   scale);
+            e.rscale      = scale_field(card, "rscale",   scale);
             e.link_marker = int_field(card, "linkmarker", 0u);
 
-            std::string type_str = card.value("type",      std::string{});
-            std::string race_str = card.value("race",      std::string{});
-            std::string attr_str = card.value("attribute", std::string{});
+            std::string type_str = str_field(card, "type");
+            std::string race_str = str_field(card, "race");
+            std::string attr_str = str_field(card, "attribute");
             if (!type_str.empty()) {
                 e.type      = parse_typeline(card.value("typeline", json::array()), parse_type(type_str, race_str));
                 e.attribute = parse_attribute(attr_str);
@@ -290,12 +331,23 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
                 if (!e.link_marker) e.link_marker = parse_link_markers(card.value("linkmarkers", json::array()));
             }
 
+            // What the list does not have: a Trap Monster's stats, a token's, some type bits.
+            auto bits = sup.type_bits.find(id);
+            if (bits != sup.type_bits.end()) e.type |= bits->second;
+            auto stats = sup.stats.find(id);
+            if (stats != sup.stats.end()) copy_stats(stats->second, e);
+            auto token = sup.tokens.find(id);
+            if (token != sup.tokens.end() && !e.attribute) {
+                e.type = token->second.type;
+                copy_stats(token->second, e);
+            }
+
             auto real = sup.setcodes.find(id);
             if (real == sup.setcodes.end() && e.alias) real = sup.setcodes.find(e.alias);
             if (real != sup.setcodes.end()) {
                 e.setcodes = real->second;
             } else {
-                std::string archetype_str = card.value("archetype", std::string{});
+                std::string archetype_str = str_field(card, "archetype");
                 if (!archetype_str.empty()) {
                     auto it = archetypes.find(normalize_archetype_name(archetype_str));
                     if (it != archetypes.end()) e.setcodes = {it->second};
@@ -321,12 +373,12 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
         } catch (...) {}
     }
     size_t tokens = 0;
-    for (const auto& t : sup.tokens) {
-        if (cards.count(t.code)) continue;
+    for (const auto& [code, t] : sup.tokens) {
+        if (cards.count(code)) continue;
         CardEntry e = t;
-        auto real = sup.setcodes.find(t.code);
+        auto real = sup.setcodes.find(code);
         if (real != sup.setcodes.end()) e.setcodes = real->second;
-        cards[t.code] = e;
+        cards[code] = e;
         tokens++;
     }
     long added = 0;
