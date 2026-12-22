@@ -1,0 +1,14 @@
+{
+  "data": [
+    { "id": 100, "name": "Test Pendulum", "type": "Pendulum Effect Monster", "typeline": ["Warrior", "Pendulum", "Effect"], "race": "Warrior", "attribute": "DARK", "atk": 1800, "def": 600, "level": 4, "scale": 8,
+      "card_images": [ { "id": 100 }, { "id": 1001 } ] },
+    { "id": 101, "name": "Test Pendulum LR", "type": "Pendulum Effect Monster", "typeline": ["Warrior", "Pendulum", "Effect"], "race": "Warrior", "attribute": "DARK", "atk": 1800, "def": 600, "level": 7, "scale": 5, "lscale": 2, "rscale": 9 },
+    { "id": 200, "name": "Test Trap Monster", "type": "Trap Card", "race": "Continuous" },
+    { "id": 300, "name": "Test Token", "type": "Token", "race": "Thunder" },
+    { "id": 301, "name": "Test Listed Token", "type": "Token", "race": "Fiend", "attribute": "DARK", "atk": 500, "def": 500, "level": 1 },
+    { "id": 400, "name": "Test Support", "type": "Spell Card", "race": "Normal", "archetype": "Sky Striker" },
+    { "id": 500, "name": "Test Special Summon", "type": "Effect Monster", "typeline": ["Dragon", "Effect"], "race": "Dragon", "attribute": "LIGHT", "atk": -1, "def": -1, "level": 8 },
+    { "id": 600, "name": "Test Level 0", "type": "Synchro Monster", "typeline": ["Dragon", "Synchro", "Effect"], "race": "Dragon", "attribute": "DARK", "atk": 0, "def": 0, "level": 0 },
+    { "id": 700, "name": "Test Unlisted Stats", "type": "Effect Monster", "typeline": [""], "race": "", "attribute": null, "atk": null, "def": null, "level": null, "archetype": null }
+  ]
+}

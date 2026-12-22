@@ -48,8 +48,8 @@ const decks = {
 };
 
 // ── a minimal protocol client (no dependencies) ──
-function startBridge(onAsk, { onEvent, bin = BIN } = {}) {
-  const proc = spawn(bin, ['--scripts', SCRIPTS, '--cdb', CDB], { stdio: ['pipe', 'pipe', 'ignore'] });
+function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB] } = {}) {
+  const proc = spawn(bin, ['--scripts', SCRIPTS, ...data], { stdio: ['pipe', 'pipe', 'ignore'] });
   const waiting = new Map();
   let nextId = 1;
   let ready;
@@ -556,6 +556,97 @@ scenarios.chainingOption = async (out) => {
     out.push({ ...row, strings: [String(70488851 * 2 ** 20 + 4), String(70488851 * 2 ** 20 + 5)] });
     b.close();
   }
+};
+
+// The card data of a YGOPRODeck-style list (tests/fixtures/card-list.json) with data/setcodes.json,
+// played: a Pendulum Summon, a Trap Monster's stats, an archetype the list only names.
+const cardList = {
+  data: [
+    '--cards-json', path.join(here, '../fixtures/card-list.json'),
+    '--setcodes', path.join(here, '../../data/setcodes.json'),
+    '--archetypes', path.join(SCRIPTS, 'archetype_setcode_constants.lua'),
+  ],
+};
+
+// Scales 1 (Dragonpulse Magician) and 8 (Dragonpit Magician): Levels 2-7 can be Pendulum Summoned,
+// so Flash Knight (a Level 4 Pendulum Monster), Gemini Elf (4) and Dark Magician (7), not Blue-Eyes (8).
+scenarios.pendulumCardList = async (out) => {
+  const b = startBridge(null, cardList);
+  await b.readyP;
+  for (const code of [15146890, 51531505, 17390179]) {
+    const card = (await b.call('query', { name: 'card', args: { code } })).value;
+    out.push({ code, level: card.level, lscale: card.lscale, rscale: card.rscale });
+  }
+  const hand = [15146890, 51531505, 17390179, 69140098, 46986414, 89631139];
+  let st = (await b.call('init', {
+    players: [
+      { startingHand: 0, board: hand.map((code, seq) => ({ code, loc: 2, seq, pos: 10 })), main: Array(5).fill(69140098) },
+      { startingHand: 0, main: Array(5).fill(69140098) },
+    ],
+  })).state;
+  const scales = [15146890, 51531505];
+  let summoned = false;
+  const offered = new Set();
+  for (let i = 0; i < 40 && !st.ended && st.turn === 1; i++) {
+    const p = st.pending;
+    let answer = null;
+    if (p.kind === 'idle') {
+      const k = scales.length ? p.activatable.findIndex((a) => a.code === scales[0]) : -1;
+      if (k >= 0) { scales.shift(); answer = { action: 'activate', index: k }; }
+      else if (!summoned && p.spSummon.length) {
+        out.push({ normalSummon: p.summonable.map((c) => c.code), spSummon: p.spSummon.map((c) => ({ code: c.code, loc: c.loc, seq: c.seq })) });
+        summoned = true;
+        answer = { action: 'spsummon', index: 0 };
+      } else break;
+    } else if (p.kind === 'unselectCard' || p.kind === 'card') {
+      p.candidates.forEach((c) => offered.add(c.code));
+      answer = p.kind === 'card' ? { indices: p.candidates.map((_, k) => k).slice(0, p.max) }
+        : p.candidates.length && !(p.finishable && p.selectCount >= 3) ? { index: 0 } : { index: -1 };
+    } else answer = p.kind === 'chain' ? { index: p.forced ? 0 : -1 } : firstAnswer(p);
+    const hints = { hold: [0] };
+    st = (answer ? await b.call('respond', { answer, hints }) : await b.call('advance', { answerFirst: true, hints })).state;
+  }
+  const [me] = (await b.call('snapshot')).players;
+  const field = [];
+  for (const [seq, c] of me.mzone.entries()) {
+    if (!c) continue;
+    const card = (await b.call('query', { name: 'fieldCard', args: { ctrl: 0, loc: 4, seq } })).value;
+    field.push({ code: card.code, level: card.level, atk: card.atk });
+  }
+  out.push({ offered: [...offered].sort((x, y) => x - y), field, hand: me.hand.map((c) => c.code) });
+  b.close();
+};
+
+// Embodiment of Apophis (a Trap that becomes a Level 4 monster, 1600/1800) and E - Emergency Call
+// with only Wroughtweiler in the Deck (no "Elemental HERO" card, though the list files it under it).
+scenarios.trapMonsterCardList = async (out) => {
+  const b = startBridge(null, cardList);
+  await b.readyP;
+  out.push({ token: (await b.call('query', { name: 'card', args: { code: 17418745 } })).value });
+  let st = (await b.call('init', {
+    players: [
+      { startingHand: 0, board: [{ code: 28649820, loc: 8, seq: 0, pos: 10 }, { code: 213326, loc: 2, seq: 0, pos: 10 }], main: Array(5).fill(6480253) },
+      { startingHand: 0, main: Array(5).fill(69140098) },
+    ],
+  })).state;
+  const activatable = new Set();
+  let used = false;
+  for (let i = 0; i < 40 && !st.ended && st.turn === 1; i++) {
+    const p = st.pending;
+    let answer = null;
+    if (p.player === 0 && (p.kind === 'idle' || p.kind === 'chain')) p.activatable.forEach((a) => activatable.add(a.code));
+    const k = !used && p.player === 0 && (p.kind === 'idle' || p.kind === 'chain') ? p.activatable.findIndex((a) => a.code === 28649820) : -1;
+    if (k >= 0) { used = true; answer = p.kind === 'idle' ? { action: 'activate', index: k } : { index: k }; }
+    else if (p.kind === 'idle' && used) break;
+    else if (p.kind === 'idle') answer = { action: 'end' };
+    else if (p.kind === 'chain') answer = { index: p.forced ? 0 : -1 };
+    st = (answer ? await b.call('respond', { answer }) : await b.call('advance', { answerFirst: true })).state;
+  }
+  const [me] = (await b.call('snapshot')).players;
+  const seq = me.mzone.findIndex((c) => c?.code === 28649820);
+  const card = seq >= 0 ? (await b.call('query', { name: 'fieldCard', args: { ctrl: 0, loc: 4, seq } })).value : null;
+  out.push({ activatable: [...activatable].sort((x, y) => x - y), monster: card && { atk: card.atk, def: card.def, level: card.level, race: card.race, attribute: card.attribute } });
+  b.close();
 };
 
 // An EDOPro-style puzzle script (init.puzzleScript).

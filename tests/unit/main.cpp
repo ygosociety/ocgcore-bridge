@@ -404,6 +404,44 @@ TEST(cards_json) {
     CHECK(db.load_ygoprodeck_json(fixture("missing.json"), opts, &err) == -1);
 }
 
+// What the list lacks, from the supplement (fixtures/list-gaps.json, list-gaps-setcodes.json).
+TEST(cards_json_gaps) {
+    CardDatabase db;
+    JsonSourceOptions opts;
+    opts.setcodes_json = fixture("list-gaps-setcodes.json");
+    opts.archetype_constants = fixture("archetype_setcode_constants.lua");
+    std::string err;
+    CHECK_EQ(db.load_ygoprodeck_json(fixture("list-gaps.json"), opts, &err), 10L); // 9 cards, 1 artwork
+    // One "scale": both scales, and the Level stays the Level.
+    const CardEntry* p = db.find(100);
+    CHECK(p && p->level == 4 && p->lscale == 8 && p->rscale == 8 && !p->pack_scales);
+    const CardEntry* pa = db.find(1001);
+    CHECK(pa && pa->level == 4 && pa->lscale == 8 && pa->rscale == 8);
+    // Listed left and right scales win.
+    const CardEntry* lr = db.find(101);
+    CHECK(lr && lr->level == 7 && lr->lscale == 2 && lr->rscale == 9);
+    // A Trap Monster: still a Trap, with the monster's stats.
+    const CardEntry* tm = db.find(200);
+    CHECK(tm && tm->type == (0x4u | 0x20000u) && tm->attack == 1600 && tm->defense == 1800 && tm->level == 4 && tm->race == 0x80000ull && tm->attribute == 0x1u);
+    // A token the list has no stats for takes the supplement's; one with stats keeps them.
+    const CardEntry* t = db.find(300);
+    CHECK(t && t->type == 16401u && t->attack == 2000 && t->level == 4 && t->race == 0x1000ull && t->attribute == 0x10u);
+    const CardEntry* own = db.find(301);
+    CHECK(own && own->attack == 500 && own->level == 1 && own->attribute == 0x20u);
+    // An empty setcode list: no archetype, whatever name the list gives.
+    const CardEntry* none = db.find(400);
+    CHECK(none && none->setcodes.empty());
+    // Missing type bits are added (cannot be Normal Summoned), a "?" is -2.
+    const CardEntry* sp = db.find(500);
+    CHECK(sp && sp->type == (0x1u | 0x20u | 0x2000000u) && sp->attack == -2 && sp->defense == -2);
+    // Listed at Level 0, "original Level is always treated as 12".
+    const CardEntry* z = db.find(600);
+    CHECK(z && z->type == (0x1u | 0x20u | 0x2000u) && z->level == 12);
+    // A null attribute does not drop the card.
+    const CardEntry* n = db.find(700);
+    CHECK(n && n->type == (0x1u | 0x20u) && n->attack == 2800 && n->level == 8 && n->attribute == 0x20u);
+}
+
 TEST(cards_cdb) {
     CardDatabase db;
     std::string err;

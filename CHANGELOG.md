@@ -2,6 +2,30 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## 0.1.6
+
+### Fixed
+- `--cards-json`: a Pendulum Monster's scales are read from `scale` (the list has no `lscale` /
+  `rscale`, so every scale was 0 and no Pendulum Summon was possible). The scales are no longer
+  packed into the Level the engine gets: with a scale above 0 the Level was wrong.
+- `--cards-json`: tokens the list has without stats take the supplement's; Traps and Spells that
+  become monsters have their ATK, DEF, Level, Type and Attribute; monsters whose original Level or
+  Rank is "always treated as" another have that one; `TYPE_SPSUMMON` and a few missing sub-types
+  are set; a `?` ATK / DEF is -2, as in BabelCDB.
+- `--cards-json`: a card with a null `attribute` (or another null string) is no longer dropped.
+- `--cards-json`: a card BabelCDB files under no archetype no longer gets one from the archetype
+  name in the list.
+
+### Changed
+- `data/setcodes.json` has empty setcode lists (no archetype) and the new tables `stats` and
+  `typeBits`, from BabelCDB `0b188c0`; its setcodes, aliases and tokens are the ones of 0.1.5.
+  `tools/gen_setcodes.py` writes them, and `--keep` keeps an earlier file's entries.
+- C++: `CardEntry::pack_scales` is false by default.
+
+### Added
+- Golden scenarios `pendulumCardList` (a Pendulum Summon with a YGOPRODeck-style list, Levels
+  checked) and `trapMonsterCardList`.
+
 ## 0.1.5
 
 ### Added
