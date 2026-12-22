@@ -12,7 +12,8 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
   become monsters have their ATK, DEF, Level, Type and Attribute; monsters whose original Level or
   Rank is "always treated as" another have that one; `TYPE_SPSUMMON` and a few missing sub-types
   are set; a `?` ATK / DEF is -2, as in BabelCDB.
-- `--cards-json`: a card with a null `attribute` (or another null string) is no longer dropped.
+- `--cards-json`: a card with a null `attribute` (or another null string) is no longer dropped,
+  nor is one whose `scale`, `lscale` or `rscale` is a string: `"4"` is read, other text is ignored.
 - `--cards-json`: a card BabelCDB files under no archetype no longer gets one from the archetype
   name in the list.
 

@@ -270,6 +270,16 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
         if (it == obj.end() || it->is_null()) return decltype(def)(def);
         return it->get<decltype(def)>();
     };
+    // A scale can be a string ("4"); anything that is not a number reads as absent.
+    auto scale_field = [](const json& obj, const char* key, uint32_t def) {
+        auto it = obj.find(key);
+        if (it == obj.end()) return def;
+        if (it->is_number()) return it->get<uint32_t>();
+        if (!it->is_string()) return def;
+        const std::string s = it->get<std::string>();
+        const bool digits = !s.empty() && s.size() <= 2 && s.find_first_not_of("0123456789") == std::string::npos;
+        return digits ? static_cast<uint32_t>(std::stoul(s)) : def;
+    };
     // Null reads as absent: a card with one null string would otherwise be dropped.
     auto str_field = [](const json& obj, const char* key) {
         auto it = obj.find(key);
@@ -301,9 +311,9 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
             if (e.attack < 0) e.attack = -2;   // "?": -1 in the list, -2 for the engine's scripts
             if (e.defense < 0) e.defense = -2;
             e.level       = int_field(card, "level",      0u);
-            const uint32_t scale = int_field(card, "scale", 0u); // one number: both scales
-            e.lscale      = int_field(card, "lscale",     scale);
-            e.rscale      = int_field(card, "rscale",     scale);
+            const uint32_t scale = scale_field(card, "scale", 0u); // one number: both scales
+            e.lscale      = scale_field(card, "lscale",   scale);
+            e.rscale      = scale_field(card, "rscale",   scale);
             e.link_marker = int_field(card, "linkmarker", 0u);
 
             std::string type_str = str_field(card, "type");

@@ -411,7 +411,7 @@ TEST(cards_json_gaps) {
     opts.setcodes_json = fixture("list-gaps-setcodes.json");
     opts.archetype_constants = fixture("archetype_setcode_constants.lua");
     std::string err;
-    CHECK_EQ(db.load_ygoprodeck_json(fixture("list-gaps.json"), opts, &err), 10L); // 9 cards, 1 artwork
+    CHECK_EQ(db.load_ygoprodeck_json(fixture("list-gaps.json"), opts, &err), 13L); // 12 cards, 1 artwork
     // One "scale": both scales, and the Level stays the Level.
     const CardEntry* p = db.find(100);
     CHECK(p && p->level == 4 && p->lscale == 8 && p->rscale == 8 && !p->pack_scales);
@@ -420,6 +420,13 @@ TEST(cards_json_gaps) {
     // Listed left and right scales win.
     const CardEntry* lr = db.find(101);
     CHECK(lr && lr->level == 7 && lr->lscale == 2 && lr->rscale == 9);
+    // A scale that is a string is read; one that is no number is ignored. The card stays either way.
+    const CardEntry* ss = db.find(102);
+    CHECK(ss && ss->level == 4 && ss->lscale == 4 && ss->rscale == 4);
+    const CardEntry* sx = db.find(103);
+    CHECK(sx && sx->level == 5 && sx->lscale == 0 && sx->rscale == 0);
+    const CardEntry* sl = db.find(104);
+    CHECK(sl && sl->level == 6 && sl->lscale == 1 && sl->rscale == 13);
     // A Trap Monster: still a Trap, with the monster's stats.
     const CardEntry* tm = db.find(200);
     CHECK(tm && tm->type == (0x4u | 0x20000u) && tm->attack == 1600 && tm->defense == 1800 && tm->level == 4 && tm->race == 0x80000ull && tm->attribute == 0x1u);
