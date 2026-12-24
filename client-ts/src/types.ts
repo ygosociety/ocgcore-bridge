@@ -316,6 +316,8 @@ export interface SnapshotCard {
   atk?: number;
   def?: number;
   destroyed?: boolean;
+  /** Monster and Spell & Trap Zones: the player whose card it is (0 / 1), whoever controls it. From 0.1.6. */
+  owner?: number;
 }
 
 export interface PlayerSnapshot {

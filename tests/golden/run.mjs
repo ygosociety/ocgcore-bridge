@@ -649,6 +649,26 @@ scenarios.trapMonsterCardList = async (out) => {
   b.close();
 };
 
+// Creature Swap with one Gemini Elf on each side: only `owner` tells that they changed places.
+scenarios.snapshotOwner = async (out) => {
+  const b = startBridge();
+  await b.readyP;
+  const elf = { code: 69140098, loc: 4, seq: 0, pos: 1 };
+  let st = (await b.call('init', {
+    players: [
+      { startingHand: 0, board: [elf, { code: 31036355, loc: 2, seq: 0, pos: 10 }], main: Array(5).fill(5053103) },
+      { startingHand: 0, board: [elf, { code: 44095762, loc: 8, seq: 1, pos: 10 }], main: Array(5).fill(5053103) },
+    ],
+  })).state;
+  const field = async () => (await b.call('snapshot')).players.map((p) => [...p.mzone, ...p.szone].filter(Boolean).map((c) => ({ code: c.code, position: c.position, owner: c.owner })));
+  out.push({ before: await field() });
+  const swap = st.pending.activatable.findIndex((a) => a.code === 31036355);
+  st = (await b.call('respond', { answer: { action: 'activate', index: swap } })).state;
+  while (st.pending.kind === 'chain') st = (await b.call('respond', { answer: { index: -1 } })).state;
+  out.push({ after: await field(), grave: (await b.call('snapshot')).players[0].grave });
+  b.close();
+};
+
 // An EDOPro-style puzzle script (init.puzzleScript).
 scenarios.luaPuzzle = async (out) => {
   const b = startBridge();

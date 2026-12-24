@@ -342,16 +342,17 @@ ask.
 {"id":11,"ok":true,"result":{"players":[
   {"banished":[],"deckCount":35,"extra":[{"code":1861629,"position":8}],"grave":[],
    "hand":[{"code":46986414,"position":10},…],"lp":8000,
-   "mzone":[{"atk":2500,"code":71594310,"def":1900,"overlay":[69140098,69140098],"position":1},null,…],
+   "mzone":[{"atk":2500,"code":71594310,"def":1900,"overlay":[69140098,69140098],"owner":0,"position":1},null,…],
    "szone":[null,…]},
   {…}]}}
 ```
 
 Per player: `mzone` (7 slots), `szone` (8: 0-4, Field Zone 5, Pendulum Zones 6-7 as the engine
 lists them), `hand`, `grave`, `banished`, `extra`, `deckCount`, `lp`. A slot is `null` or
-`{ code, position, overlay?, atk?, def?, destroyed? }`: `atk` / `def` with every effect applied
-(Monster Zones), `overlay` the Xyz materials, `destroyed` on a GY / Extra Deck card whose last
-move was a destruction. Real codes for every card, face-down ones included.
+`{ code, position, overlay?, atk?, def?, owner?, destroyed? }`: `atk` / `def` with every effect
+applied (Monster Zones), `overlay` the Xyz materials, `owner` the player whose card it is, whoever
+controls it (`mzone` and `szone`, from 0.1.6), `destroyed` on a GY / Extra Deck card whose last
+move was a destruction. Real codes and owners for every card, face-down ones included.
 
 ### `context`
 

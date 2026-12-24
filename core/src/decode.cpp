@@ -414,6 +414,15 @@ static json mark_destroyed(json zone, const card_vector& cards) {
     return zone;
 }
 
+// Field cards get "owner": the player whose card it is, whoever controls it. Two equal
+// cards of different owners are told apart by it alone.
+static json mark_owner(json zone, const card_vector& cards) {
+    if (!zone.is_array() || zone.size() != cards.size()) return zone;
+    for (size_t i = 0; i < cards.size(); ++i)
+        if (cards[i] && zone[i].is_object()) zone[i]["owner"] = cards[i]->owner;
+    return zone;
+}
+
 json Session::snapshot() const {
     if (!duel_) return json::array();
     auto* pduel = static_cast<duel*>(duel_);
@@ -421,8 +430,8 @@ json Session::snapshot() const {
     for (uint8_t con = 0; con < 2; ++con) {
         const auto& pl = pduel->game_field->player[con];
         players.push_back({
-            {"mzone", query_zone(duel_, con, LOCATION_MZONE)},
-            {"szone", query_zone(duel_, con, LOCATION_SZONE)},
+            {"mzone", mark_owner(query_zone(duel_, con, LOCATION_MZONE), pl.list_mzone)},
+            {"szone", mark_owner(query_zone(duel_, con, LOCATION_SZONE), pl.list_szone)},
             {"hand", query_zone(duel_, con, LOCATION_HAND)},
             {"grave", mark_destroyed(query_zone(duel_, con, LOCATION_GRAVE), pl.list_grave)},
             {"banished", query_zone(duel_, con, LOCATION_REMOVED)},

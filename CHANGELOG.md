@@ -24,6 +24,9 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
 - C++: `CardEntry::pack_scales` is false by default.
 
 ### Added
+- `snapshot`: a card in `mzone` or `szone` carries `owner`, the player whose card it is, whoever
+  controls it (an activation's `field` too). Two equal cards of different owners that change places
+  could not be told apart. Face-down cards have it as well, as they have their real `code`.
 - Golden scenarios `pendulumCardList` (a Pendulum Summon with a YGOPRODeck-style list, Levels
   checked) and `trapMonsterCardList`.
 
