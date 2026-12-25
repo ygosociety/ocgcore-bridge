@@ -259,7 +259,7 @@ long Server::load_cards(const json& msg) {
         opts.setcodes_json = msg.value("setcodes", std::string{});
         opts.archetype_constants = msg.value("archetypes", std::string{});
         if (opts.archetype_constants.empty() && !scripts_.empty()) opts.archetype_constants = scripts_ + "/archetype_setcode_constants.lua";
-        long n = cards_.load_ygoprodeck_json(msg["json"].get<std::string>(), opts, &err);
+        long n = cards_.load_ygoprodeck_json_apart(msg["json"].get<std::string>(), opts, &err);
         if (n < 0) throw Error("cards", err);
         added += n;
     }

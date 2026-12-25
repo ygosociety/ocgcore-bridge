@@ -52,6 +52,10 @@ public:
     // Returns the number of cards the source added; -1 (with `error`) when it
     // could not be read.
     long load_ygoprodeck_json(const std::string& path, const JsonSourceOptions& opts, std::string* error = nullptr);
+    // The same, read by a child process that sends only the cards back: the parsed
+    // list is about ten times their size, and its freed memory would stay with
+    // this process and every fork of it.
+    long load_ygoprodeck_json_apart(const std::string& path, const JsonSourceOptions& opts, std::string* error = nullptr);
     long load_cdb(const std::string& path, std::string* error = nullptr);
     static bool cdb_supported();
 

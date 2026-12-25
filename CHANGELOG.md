@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## Unreleased
+
+### Changed
+- `--cards-json`: the list is parsed in a short-lived process, so the parser's memory is not kept
+  (39 MB to 5 MB at rest with a list of 14,000 cards) nor copied into forks.
+  C++: `CardDatabase::load_ygoprodeck_json_apart`.
+
 ## 0.1.6
 
 ### Fixed

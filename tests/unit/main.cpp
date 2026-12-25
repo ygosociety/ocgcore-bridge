@@ -6,6 +6,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "ocgapi_constants.h"
@@ -402,6 +403,30 @@ TEST(cards_json) {
     const CardEntry* tok = db.find(900);
     CHECK(tok && tok->type == 16401u);
     CHECK(db.load_ygoprodeck_json(fixture("missing.json"), opts, &err) == -1);
+}
+
+// Read by a child process: every field and artwork arrives as it was read.
+TEST(cards_json_apart) {
+    for (const auto& [list, supplement] : {std::pair{"mini-cards.json", "mini-setcodes.json"}, std::pair{"list-gaps.json", "list-gaps-setcodes.json"}}) {
+        CardDatabase here, apart;
+        JsonSourceOptions opts;
+        opts.setcodes_json = fixture(supplement);
+        opts.archetype_constants = fixture("archetype_setcode_constants.lua");
+        const std::string file = fixture(list);
+        CHECK_EQ(apart.load_ygoprodeck_json_apart(file, opts), here.load_ygoprodeck_json(file, opts));
+        CHECK_EQ(apart.size(), here.size());
+        for (const auto& [code, a] : here.all()) {
+            const CardEntry* b = apart.find(code);
+            CHECK(b && std::tie(a.code, a.type, a.attack, a.defense, a.level, a.race, a.attribute, a.lscale, a.rscale, a.link_marker, a.alias, a.setcodes, a.pack_scales)
+                    == std::tie(b->code, b->type, b->attack, b->defense, b->level, b->race, b->attribute, b->lscale, b->rscale, b->link_marker, b->alias, b->setcodes, b->pack_scales));
+            const auto *x = here.art_codes(code), *y = apart.art_codes(code);
+            CHECK((!x && !y) || (x && y && *x == *y));
+        }
+    }
+    CardDatabase db;
+    std::string err;
+    CHECK_EQ(db.load_ygoprodeck_json_apart(fixture("missing.json"), {}, &err), -1L);
+    CHECK(!err.empty());
 }
 
 // What the list lacks, from the supplement (fixtures/list-gaps.json, list-gaps-setcodes.json).
