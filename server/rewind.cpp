@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "rewind.h"
+
+#include <csignal>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include "ocgbridge/heap.h"
+
+// The whole program allocates from the duel's memory once it is open: the
+// engine and the JSON library use plain new. (Over-aligned new stays the
+// system's; the engine has none.)
+void* operator new(std::size_t n) {
+    if (void* p = ocgbridge::heap::allocate(n)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t n) { return operator new(n); }
+void* operator new(std::size_t n, const std::nothrow_t&) noexcept { return ocgbridge::heap::allocate(n); }
+void* operator new[](std::size_t n, const std::nothrow_t&) noexcept { return ocgbridge::heap::allocate(n); }
+void operator delete(void* p) noexcept { ocgbridge::heap::release(p); }
+void operator delete[](void* p) noexcept { ocgbridge::heap::release(p); }
+void operator delete(void* p, std::size_t) noexcept { ocgbridge::heap::release(p); }
+void operator delete[](void* p, std::size_t) noexcept { ocgbridge::heap::release(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { ocgbridge::heap::release(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { ocgbridge::heap::release(p); }
+
+namespace ocgbridge::server {
+
+namespace {
+
+[[noreturn]] void die(const char* why) {
+    const ssize_t n = write(STDERR_FILENO, why, std::strlen(why));
+    (void)n;
+    _exit(3);
+}
+
+template <class T> T* grow(T* p, size_t n) {
+    T* q = static_cast<T*>(std::realloc(p, n * sizeof(T)));
+    if (!q) die("[ocgcore-bridge] rewind: out of memory\n");
+    return q;
+}
+
+// A page's content, shared by the states that have it. The bytes follow.
+struct Page {
+    uint32_t refs;
+    Page* next_free;
+    char* bytes;
+};
+
+// A page that was written at least once.
+struct Known {
+    Page* content;    // last saved or loaded (null: the original); what a page that is not writable holds
+    uint32_t number;
+    uint16_t quiet;   // loads in a row that found it unchanged
+    bool writable;
+};
+
+// A writable page is compared and copied at every load; a write to one that is
+// not costs a fault, about as much as this many comparisons.
+constexpr uint16_t kQuietLoads = 32;
+
+size_t page_size = 0;
+char* watched = nullptr;
+size_t watched_size = 0;
+char* original = nullptr;     // the same range, elsewhere: a known page's first content
+// Reserved for every page up front: the fault handler never allocates.
+uint32_t* known_as = nullptr; // by page number: its index in known, plus one
+Known* known = nullptr;
+volatile size_t known_count = 0;
+Page* free_pages = nullptr;
+
+char* memory_of(const Known& k) { return watched + k.number * page_size; }
+const char* bytes_of(const Known& k, const Page* p) { return p ? p->bytes : original + k.number * page_size; }
+
+void set_writable(Known& k, bool on) {
+    if (mprotect(memory_of(k), page_size, on ? PROT_READ | PROT_WRITE : PROT_READ) != 0) die("[ocgcore-bridge] rewind: mprotect failed\n");
+    k.writable = on;
+    k.quiet = 0;
+}
+
+void on_fault(int sig, siginfo_t* info, void*) {
+    char* at = static_cast<char*>(info->si_addr);
+    const size_t n = at >= watched && at < watched + watched_size ? static_cast<size_t>(at - watched) / page_size : SIZE_MAX;
+    if (n == SIZE_MAX || (known_as[n] && known[known_as[n] - 1].writable)) {
+        // Not ours: the default action, when the write runs again.
+        std::signal(sig, SIG_DFL);
+        return;
+    }
+    if (!known_as[n]) {
+        std::memcpy(original + n * page_size, watched + n * page_size, page_size);
+        known[known_count] = {nullptr, static_cast<uint32_t>(n), 0, false};
+        known_count = known_count + 1;
+        known_as[n] = static_cast<uint32_t>(known_count);
+    }
+    set_writable(known[known_as[n] - 1], true);
+}
+
+Page* new_page() {
+    if (!free_pages) {
+        constexpr size_t kBatch = 64;
+        char* bytes = static_cast<char*>(mmap(nullptr, kBatch * page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
+        if (bytes == MAP_FAILED) die("[ocgcore-bridge] rewind: out of memory\n");
+        Page* pages = grow<Page>(nullptr, kBatch);
+        for (size_t i = 0; i < kBatch; ++i) {
+            pages[i] = {0, free_pages, bytes + i * page_size};
+            free_pages = &pages[i];
+        }
+    }
+    Page* p = free_pages;
+    free_pages = p->next_free;
+    p->refs = 1;
+    return p;
+}
+
+void unref(Page* p) {
+    if (p && --p->refs == 0) { p->next_free = free_pages; free_pages = p; }
+}
+
+void* reserve(size_t bytes) {
+    void* m = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+    return m == MAP_FAILED ? nullptr : m;
+}
+
+} // namespace
+
+struct SavedState {
+    uint32_t refs;
+    size_t count;  // known pages at that moment; one first written later had its original content
+    Page** pages;  // null: the original content
+};
+
+bool Rewinder::start() {
+    page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    watched = heap::begin();
+    watched_size = static_cast<size_t>(heap::end() - heap::begin());
+    if (!watched || watched_size % page_size) return false;
+    const size_t pages = watched_size / page_size;
+    original = static_cast<char*>(reserve(watched_size));
+    known_as = static_cast<uint32_t*>(reserve(pages * sizeof *known_as));
+    known = static_cast<Known*>(reserve(pages * sizeof *known));
+    if (!original || !known_as || !known) return false;
+    struct sigaction sa{};
+    sa.sa_sigaction = on_fault;
+    sa.sa_flags = SA_SIGINFO;
+    // A write to a read-only page: SIGSEGV on Linux, SIGBUS on macOS.
+    if (sigaction(SIGSEGV, &sa, nullptr) != 0 || sigaction(SIGBUS, &sa, nullptr) != 0) return false;
+    return heap::seal() && mprotect(watched, watched_size, PROT_READ) == 0;
+}
+
+SavedState* Rewinder::save() {
+    SavedState* s = grow<SavedState>(nullptr, 1);
+    const size_t n = known_count;
+    *s = {1, n, grow<Page*>(nullptr, n ? n : 1)};
+    for (size_t i = 0; i < n; ++i) {
+        Known& k = known[i];
+        if (k.writable && std::memcmp(memory_of(k), bytes_of(k, k.content), page_size) != 0) {
+            Page* p = new_page();
+            std::memcpy(p->bytes, memory_of(k), page_size);
+            unref(k.content);
+            k.content = p;
+        }
+        if (k.content) k.content->refs++;
+        s->pages[i] = k.content;
+    }
+    return s;
+}
+
+void Rewinder::load(SavedState* s) {
+    const size_t n = known_count;
+    for (size_t i = 0; i < n; ++i) {
+        Known& k = known[i];
+        Page* p = i < s->count ? s->pages[i] : nullptr;
+        if (p == k.content) {
+            if (!k.writable) continue;
+            if (std::memcmp(memory_of(k), bytes_of(k, p), page_size) == 0) {
+                if (++k.quiet >= kQuietLoads) set_writable(k, false);
+                continue;
+            }
+            k.quiet = 0;
+        } else {
+            if (!k.writable) set_writable(k, true);
+            if (p) p->refs++;
+            unref(k.content);
+            k.content = p;
+        }
+        std::memcpy(memory_of(k), bytes_of(k, p), page_size);
+    }
+}
+
+SavedState* Rewinder::retain(SavedState* s) {
+    s->refs++;
+    return s;
+}
+
+void Rewinder::drop(SavedState* s) {
+    if (!s || --s->refs) return;
+    for (size_t i = 0; i < s->count; ++i) unref(s->pages[i]);
+    std::free(s->pages);
+    std::free(s);
+}
+
+} // namespace ocgbridge::server

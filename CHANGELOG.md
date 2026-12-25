@@ -4,7 +4,14 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
 
 ## Unreleased
 
+### Added
+- `fork { detach: true, rewind: true }`: the detached forks of this fork are saved states of one
+  process instead of processes, for searches with many short lines. The replies are the same.
+- Golden scenario `rewind`.
+
 ### Changed
+- `ocgcore-bridge` keeps the duel, its Lua states and the session in one memory range with its own
+  allocator (`ocgbridge/heap.h`). Programs that link `libocgbridge` alone keep the system's.
 - `--cards-json`: the list is parsed in a short-lived process, so the parser's memory is not kept
   (39 MB to 5 MB at rest with a list of 14,000 cards) nor copied into forks.
   C++: `CardDatabase::load_ygoprodeck_json_apart`.

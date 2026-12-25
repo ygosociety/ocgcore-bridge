@@ -188,6 +188,10 @@ What `setup` registers stays for every duel of the process and is copied into it
 (the TypeScript one included) talk to it exactly as to `ocgcore-bridge`; pass its path as
 `binary`.
 
+In a fork made with `rewind`, going to another session puts back everything allocated with `new`,
+but not globals: a global or `static` that holds allocated memory (a cache, a table built on first
+use) must be filled in `setup`, not later.
+
 ## Keeping it in your own process instead
 
 Everything above also works without the protocol: `libocgbridge` alone is a C++ library (`Session`,

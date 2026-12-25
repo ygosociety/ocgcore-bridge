@@ -20,10 +20,14 @@
 #include "ocgbridge/events.h"
 #include "ocgbridge/session.h"
 #include "protocol.h"
+#include "ocgbridge/heap.h"
+#include "rewind.h"
 
 using json = nlohmann::json;
 using namespace ocgbridge;
 using protocol::Error;
+using server::Rewinder;
+using server::SavedState;
 
 namespace {
 
@@ -121,12 +125,25 @@ bool write_with_fd(int fd, const std::string& s, int pass) {
     return write_all(fd, s.substr(static_cast<size_t>(n)));
 }
 
-// A fork's channel: one Unix socket both ways. pid -1: a detached fork made
-// by another process (its parent reaps it, see do_fork).
-struct Fork {
+// A process a request can go to: one Unix socket both ways. pid -1: a detached
+// fork made by another process (its parent reaps it, see do_fork).
+struct Channel {
     pid_t pid{-1};
-    int to_child{-1};
-    std::unique_ptr<LineReader> from_child;
+    int fd{-1};
+    std::unique_ptr<LineReader> reader;
+    // A rewind process (rewind_loop): the number of its next session, and the
+    // session orders that have no reply, sent with the next request.
+    bool rewind{false};
+    bool ended{false};
+    long next_state{1};
+    std::string orders;
+};
+
+// A session of this process: a channel, and the session's number in it when
+// it is a rewind process.
+struct Fork {
+    std::shared_ptr<Channel> channel;
+    long state{0};
 };
 
 std::vector<std::string> split_list(const std::string& s) {
@@ -155,6 +172,8 @@ private:
     json dispatch(const std::string& type, const json& msg);
     std::string relay(const std::string& session, json msg);
     json do_fork(const json& msg);
+    std::string adopt(std::shared_ptr<Channel> channel, long state);
+    [[noreturn]] void rewind_loop();
     json do_batch(const json& msg);
     void close_fork(const std::string& id);
     void reap(bool wait);
@@ -180,6 +199,7 @@ private:
     std::vector<int> sent_fds_;   // sockets sent, closed once "received" (or any request) comes
     bool is_fork_{false};
     bool just_forked_{false};
+    bool rewind_{false};          // a fork that runs rewind_loop
     std::vector<std::string> script_dirs_{default_script_dirs()};
     std::vector<int> protocol_filters_;
 };
@@ -271,12 +291,15 @@ long Server::load_cards(const json& msg) {
 // up with the reply) to the process that received the request, which talks to
 // it directly: the copy outlives this one, and its requests skip the forks in
 // between. Forks ignore SIGCHLD, so a detached copy never waits to be reaped.
+// With `detach` and `rewind`, the copy keeps the detached forks made of it as
+// saved states instead of processes (rewind_loop, relay).
 json Server::do_fork(const json& msg) {
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) throw Error("fork", std::strerror(errno));
     const bool child_asks = false; // a fork's prompts take the defaults
     const bool snapshots = msg.value("chainStartSnapshots", false);
     const bool detach = msg.value("detach", false);
+    const bool rewind = detach && !is_fork_ && heap::begin() && msg.value("rewind", false);
     std::fflush(stderr);
     const pid_t pid = fork();
     if (pid < 0) {
@@ -286,7 +309,10 @@ json Server::do_fork(const json& msg) {
     if (pid == 0) {
         // The copy: the duel, the Lua states and every global, copy-on-write.
         close(sv[0]);
-        for (auto& [id, f] : forks_) { close(f.to_child); }
+        for (auto& [id, f] : forks_) {
+            if (f.channel->fd >= 0) close(f.channel->fd);
+            f.channel->fd = -1;
+        }
         forks_.clear();
         exiting_.clear(); // the parent's to reap
         if (is_fork_) {
@@ -301,6 +327,7 @@ json Server::do_fork(const json& msg) {
         asks_ = child_asks;
         is_fork_ = true;
         just_forked_ = true;
+        rewind_ = rewind;
         next_fork_ = 1;
         struct sigaction sa{};
         sa.sa_handler = SIG_IGN;
@@ -315,15 +342,94 @@ json Server::do_fork(const json& msg) {
         pass_fd_ = sv[0];
         return {{"detached", true}};
     }
-    const std::string id = std::to_string(next_fork_++);
-    Fork f;
-    f.pid = pid;
-    f.to_child = sv[0];
-    f.from_child = std::make_unique<LineReader>(sv[0], true);
-    forks_.emplace(id, std::move(f));
-    json out = {{"session", id}};
+    auto channel = std::make_shared<Channel>();
+    channel->pid = pid;
+    channel->fd = sv[0];
+    channel->reader = std::make_unique<LineReader>(sv[0], true);
+    channel->rewind = rewind;
+    json out = {{"session", adopt(std::move(channel), 0)}};
     if (detach) out["detached"] = true;
     return out;
+}
+
+// A new session of this process; its id.
+std::string Server::adopt(std::shared_ptr<Channel> channel, long state) {
+    const std::string id = std::to_string(next_fork_++);
+    forks_.emplace(id, Fork{std::move(channel), state});
+    return id;
+}
+
+// A fork made with `rewind`: every detached fork of it is a state of this one
+// process (Rewinder), numbered by the process that sends the requests. Lines:
+//   "@N {request}"  the request, in state N (0: the fork itself); one reply
+//   "+N M"          state N starts as a copy of state M as it is now; no reply
+//   "-N"            state N is dropped; no reply
+// Everything here lives outside the duel's memory, which load() replaces: no
+// new, no containers. handle() leaves nothing of its own there between lines.
+void Server::rewind_loop() {
+    struct State { SavedState* saved; bool open; };
+    in_effect_prompt_msgs(); // a static built on first use: before the memory is watched
+    Rewinder rewinder;
+    if (!rewinder.start()) _exit(3);
+    const int fd = in_->fd();
+    size_t states_size = 64, buf_size = 65536, len = 0, pos = 0;
+    State* states = static_cast<State*>(std::calloc(states_size, sizeof(State)));
+    char* buf = static_cast<char*>(std::malloc(buf_size));
+    if (!states || !buf) _exit(3);
+    long live = 0;          // the state in memory
+    bool changed = false;   // since it was saved or loaded
+    states[0] = {rewinder.save(), true};
+    for (;;) {
+        char* nl = static_cast<char*>(std::memchr(buf + pos, '\n', len - pos));
+        if (!nl) {
+            std::memmove(buf, buf + pos, len - pos);
+            len -= pos;
+            pos = 0;
+            if (len == buf_size && !(buf = static_cast<char*>(std::realloc(buf, buf_size *= 2)))) _exit(3);
+            const ssize_t n = read(fd, buf + len, buf_size - len);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) _exit(0);
+            len += static_cast<size_t>(n);
+            continue;
+        }
+        *nl = 0;
+        char* line = buf + pos;
+        pos = static_cast<size_t>(nl - buf) + 1;
+        char* rest = line + 1;
+        const long n = std::strtol(rest, &rest, 10);
+        if (n < 0 || (*line != '+' && (static_cast<size_t>(n) >= states_size || !states[n].open))) _exit(3);
+        // The state in memory, before another takes its place or copies it.
+        auto keep = [&](long id) {
+            if (id != live || !changed) return;
+            Rewinder::drop(states[id].saved);
+            states[id].saved = rewinder.save();
+            changed = false;
+        };
+        if (*line == '+') {
+            const long from = std::strtol(rest, nullptr, 10);
+            if (from < 0 || static_cast<size_t>(from) >= states_size || !states[from].open) _exit(3);
+            keep(from);
+            if (static_cast<size_t>(n) >= states_size) {
+                const size_t size = static_cast<size_t>(n) * 2;
+                states = static_cast<State*>(std::realloc(states, size * sizeof(State)));
+                if (!states) _exit(3);
+                std::memset(states + states_size, 0, (size - states_size) * sizeof(State));
+                states_size = size;
+            }
+            states[n] = {Rewinder::retain(states[from].saved), true};
+        } else if (*line == '-') {
+            Rewinder::drop(states[n].saved);
+            states[n] = {nullptr, false};
+        } else {
+            if (n != live) {
+                if (states[live].open) keep(live);
+                rewinder.load(states[n].saved);
+                live = n;
+            }
+            changed = true;
+            if (!handle(rest + 1)) _exit(0);
+        }
+    }
 }
 
 void Server::reply_line(const std::string& line) {
@@ -341,9 +447,14 @@ void Server::reply_line(const std::string& line) {
 void Server::close_fork(const std::string& id) {
     auto it = forks_.find(id);
     if (it == forks_.end()) return;
-    close(it->second.to_child);
-    if (it->second.pid > 0) exiting_.push_back(it->second.pid);
+    const Fork f = std::move(it->second);
     forks_.erase(it);
+    if (f.channel.use_count() > 1) { // a rewind process with other sessions
+        f.channel->orders += "-" + std::to_string(f.state) + "\n";
+        return;
+    }
+    close(f.channel->fd);
+    if (f.channel->pid > 0) exiting_.push_back(f.channel->pid);
     reap(false);
 }
 
@@ -374,16 +485,31 @@ std::string Server::relay(const std::string& session, json msg) {
         close_fork(head);
         return json{{"id", msg.value("id", json())}, {"ok", true}, {"result", json::object()}}.dump();
     }
+    Channel* const channel = it->second.channel.get();
     std::string line;
-    if (!write_all(it->second.to_child, msg.dump() + "\n")) {
+    std::string request = msg.dump() + "\n";
+    // The process is gone, and with it all its sessions.
+    const auto ended = [&]() -> Error {
+        channel->ended = true;
         close_fork(head);
-        throw Error("no_session", "session " + session + " ended");
-    }
-    for (;;) {
-        if (!it->second.from_child->next(line)) {
-            close_fork(head);
-            throw Error("no_session", "session " + session + " ended");
+        return Error("no_session", "session " + session + " ended");
+    };
+    if (channel->ended) throw ended();
+    if (channel->rewind) {
+        if (msg.value("type", "") == "fork") {
+            if (slash != std::string::npos || !msg.value("detach", false) || msg.value("chainStartSnapshots", false))
+                throw Error("fork", "a fork made with rewind takes detached forks only, without options");
+            const long state = channel->next_state++;
+            channel->orders += "+" + std::to_string(state) + " " + std::to_string(it->second.state) + "\n";
+            const json result = {{"detached", true}, {"session", adopt(it->second.channel, state)}};
+            return json{{"id", msg.value("id", json())}, {"ok", true}, {"result", result}}.dump();
         }
+        request = channel->orders + "@" + std::to_string(it->second.state) + " " + request;
+        channel->orders.clear();
+    }
+    if (!write_all(channel->fd, request)) throw ended();
+    for (;;) {
+        if (!channel->reader->next(line)) throw ended();
         // Events the fork sends while it handles the request go out first,
         // tagged with the fork's session. Every line is written with its keys
         // sorted, so an event starts with {"event": and a reply ({"error"... or
@@ -401,17 +527,15 @@ std::string Server::relay(const std::string& session, json msg) {
     if (!reply.value("ok", false) || !reply.contains("result")) return line;
     json& result = reply["result"];
     if (result.value("detached", false)) {
-        const int fd = it->second.from_child->take_fd();
+        const int fd = channel->reader->take_fd();
         if (fd < 0) throw Error("fork", "session " + session + " sent no socket for its detached fork");
         // Held here now: the fork that sent it may close its copy.
-        write_all(it->second.to_child, "{\"type\":\"received\"}\n");
+        write_all(channel->fd, "{\"type\":\"received\"}\n");
         if (is_fork_) { pass_fd_ = fd; return line; }
-        const std::string id = std::to_string(next_fork_++);
-        Fork f;
-        f.to_child = fd;
-        f.from_child = std::make_unique<LineReader>(fd, true);
-        forks_.emplace(id, std::move(f));
-        result["session"] = id;
+        auto adopted = std::make_shared<Channel>();
+        adopted->fd = fd;
+        adopted->reader = std::make_unique<LineReader>(fd, true);
+        result["session"] = adopt(std::move(adopted), 0);
         return reply.dump();
     }
     // A fork made inside the fork is addressed through it.
@@ -471,6 +595,8 @@ json Server::do_batch(const json& msg) {
 }
 
 json Server::dispatch(const std::string& type, const json& msg) {
+    if (rewind_ && (type == "init" || type == "loadCards")) // both read files into the duel's memory (rewind.h)
+        throw Error("fork", "a fork made with rewind only plays its duel on: no " + type);
     if (type == "hello") {
         return {{"protocol", protocol::VERSION}, {"version", OCGBRIDGE_VERSION}, {"cdb", CardDatabase::cdb_supported()},
                 {"cards", cards_.size()}, {"fork", is_fork_}, {"pid", static_cast<long>(getpid())},
@@ -651,6 +777,7 @@ int Server::run(int argc, char** argv) {
     while (next_line(line)) {
         if (line.empty()) continue;
         if (!handle(line)) break;
+        if (rewind_) rewind_loop();
     }
     if (is_fork_) _exit(0); // a fork: no destructors, nothing of the parent's flushed
     for (auto it = forks_.begin(); it != forks_.end();) { auto id = it->first; ++it; close_fork(id); }
@@ -665,8 +792,11 @@ namespace ocgbridge::server {
 
 int run(int argc, char** argv, const Extensions& ext) {
     setvbuf(stderr, nullptr, _IOLBF, 0);
-    Server server(ext);
-    return server.run(argc, argv);
+    // The duel and its session in one range, so that a fork can rewind them
+    // (rewind.h). Not available: the `rewind` option is ignored.
+    heap::open(size_t{1} << 30);
+    const auto server = std::make_unique<Server>(ext);
+    return server->run(argc, argv);
 }
 
 } // namespace ocgbridge::server

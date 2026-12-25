@@ -316,6 +316,53 @@ const scenarios = {
     out.push({ processes: pids.length, distinct: new Set(pids).size, leftAfterExit: alive() });
   },
 
+  // rewind: the forks of a fork made with it are states of one process. Each
+  // plays like a fork in a process of its own, more often than it takes for
+  // quiet pages to be watched again, and also when two take turns.
+  async rewind(out) {
+    const b = startBridge();
+    await b.readyP;
+    await b.call('init', { seed: 3, players: [{ main: decks.classic.main, extra: decks.classic.extra }, { main: decks.spellcasters.main, extra: decks.spellcasters.extra }] });
+    const fork = async (from, fields = {}) => (await b.call('fork', fields, from)).session;
+    const run = async (session, seed, maxSteps = 30) => { const lines = []; await play(b, lines, { seed, maxSteps, maxTurn: 6, session }); return JSON.stringify(lines); };
+    const snap = async (s) => JSON.stringify((await b.call('snapshot', {}, s)).players);
+    const pid = async (s) => (await b.call('hello', {}, s)).pid;
+    const root = await fork(undefined, { detach: true, rewind: true });
+    const plain = await fork();
+    out.push({ sameStart: (await run(root, 11, 20)) === (await run(plain, 11, 20)) });
+    const start = await snap(root);
+    let same = 0;
+    for (let seed = 1; seed <= 50; seed++) {
+      const r = await fork(root, { detach: true });
+      const p = await fork(plain);
+      if ((await run(r, seed)) === (await run(p, seed)) && (await snap(r)) === (await snap(p))) same++;
+      await b.call('destroy', {}, r);
+      await b.call('destroy', {}, p);
+    }
+    out.push({ lines: 50, same, rootMoved: (await snap(root)) !== start });
+    const [x, y, px, py] = [await fork(root, { detach: true }), await fork(root, { detach: true }), await fork(plain), await fork(plain)];
+    let turns = 0;
+    for (let i = 0; i < 6; i++) if ((await run(x, 30 + i, 3)) === (await run(px, 30 + i, 3)) && (await run(y, 60 + i, 3)) === (await run(py, 60 + i, 3))) turns++;
+    const z = await fork(x, { detach: true });
+    await b.call('destroy', {}, x);
+    await b.call('destroy', {}, root);
+    out.push({ takingTurns: turns, copyOutlivesItsSource: (await snap(z)) === (await snap(px)) && (await run(z, 7)) === (await run(px, 7)) });
+    let refused;
+    try { await b.call('fork', {}, y); } catch (e) { refused = e.code; }
+    let again;
+    try { await b.call('init', { players: [] }, y); } catch (e) { again = e.code; }
+    const pids = [await pid(), await pid(y), await pid(z)];
+    out.push({ plainForkOfOne: refused, initInOne: again, oneProcess: pids[1] === pids[2] && pids[0] !== pids[1] });
+    // Its process gone: every session of it is, also for a fork, which asks the process nothing.
+    process.kill(pids[1], 'SIGKILL');
+    const code = async (type, s) => { try { await b.call(type, type === 'fork' ? { detach: true } : {}, s); return 'ok'; } catch (e) { return e.code; } };
+    out.push({ killed: [await code('state', y), await code('fork', z), await code('state', z)], duel: await code('state') });
+    b.close();
+    const alive = () => pids.filter((id) => { try { process.kill(id, 0); return true; } catch { return false; } }).length;
+    for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+    out.push({ leftAfterExit: alive() });
+  },
+
   async ask(out) {
     const asked = [];
     const b = startBridge((msg) => { asked.push(msg.prompt.kind); return firstAnswer(msg.prompt); });
