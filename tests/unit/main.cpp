@@ -9,6 +9,9 @@
 #include <tuple>
 #include <vector>
 
+#include <sys/mman.h>
+#include <unistd.h>
+
 #include "ocgapi_constants.h"
 #include "ocgbridge/answers.h"
 #include "ocgbridge/cards.h"
@@ -427,6 +430,21 @@ TEST(cards_json_apart) {
     std::string err;
     CHECK_EQ(db.load_ygoprodeck_json_apart(fixture("missing.json"), {}, &err), -1L);
     CHECK(!err.empty());
+}
+
+// A list that throws (JSON, but not an object) does so here only: the child never returns.
+TEST(cards_json_apart_throws) {
+    const std::string file = fixture("not-an-object.json");
+    int* escaped = static_cast<int*>(mmap(nullptr, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0));
+    CHECK(escaped != MAP_FAILED);
+    const pid_t me = getpid();
+    CardDatabase db;
+    bool threw = false;
+    try { db.load_ygoprodeck_json_apart(file, {}); } catch (const std::exception&) { threw = true; }
+    if (getpid() != me) { *escaped = 1; _exit(1); }
+    CHECK(threw);
+    CHECK_EQ(*escaped, 0);
+    munmap(escaped, sizeof(int));
 }
 
 // What the list lacks, from the supplement (fixtures/list-gaps.json, list-gaps-setcodes.json).

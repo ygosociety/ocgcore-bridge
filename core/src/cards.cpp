@@ -436,7 +436,7 @@ long CardDatabase::load_ygoprodeck_json_apart(const std::string& path, const Jso
         close(fds[0]); close(fds[1]);
         return load_ygoprodeck_json(path, opts, error);
     }
-    if (pid == 0) {
+    if (pid == 0) try {
         close(fds[0]);
         FILE* out = fdopen(fds[1], "w");
         CardDatabase own;
@@ -450,6 +450,8 @@ long CardDatabase::load_ygoprodeck_json_apart(const std::string& path, const Jso
         // The end: an empty list where a code would be.
         ok = ok && put(out, std::vector<uint32_t>{}) && fclose(out) == 0;
         _exit(ok ? 0 : 1);
+    } catch (...) {
+        _exit(1); // never back to the caller: this process reads the list itself and fails as it would
     }
     close(fds[1]);
     FILE* in = fdopen(fds[0], "r");
