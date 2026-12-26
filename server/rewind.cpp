@@ -31,6 +31,15 @@ void operator delete[](void* p, const std::nothrow_t&) noexcept { ocgbridge::hea
 
 namespace ocgbridge::server {
 
+namespace { struct Page; }
+
+struct SavedState {
+    uint32_t refs;
+    size_t count;  // known pages at that moment; one first written later had its original content
+    Page** pages;  // null: the original content
+    SavedState *next, *previous;
+};
+
 namespace {
 
 [[noreturn]] void die(const char* why) {
@@ -67,12 +76,19 @@ constexpr uint16_t kQuietLoads = 32;
 size_t page_size = 0;
 char* watched = nullptr;
 size_t watched_size = 0;
+size_t unused = 0;            // the first page never used at the start: it and those above were zero
 char* original = nullptr;     // the same range, elsewhere: a known page's first content
+// A long line can write far more than the others. Beyond this, what no saved
+// state needs is given back.
+constexpr size_t kSpareBytes = size_t{32} << 20;
+
 // Reserved for every page up front: the fault handler never allocates.
 uint32_t* known_as = nullptr; // by page number: its index in known, plus one
 Known* known = nullptr;
 volatile size_t known_count = 0;
 Page* free_pages = nullptr;
+size_t free_count = 0;
+SavedState* saved_states = nullptr; // all of them
 
 char* memory_of(const Known& k) { return watched + k.number * page_size; }
 const char* bytes_of(const Known& k, const Page* p) { return p ? p->bytes : original + k.number * page_size; }
@@ -92,7 +108,7 @@ void on_fault(int sig, siginfo_t* info, void*) {
         return;
     }
     if (!known_as[n]) {
-        std::memcpy(original + n * page_size, watched + n * page_size, page_size);
+        if (n < unused) std::memcpy(original + n * page_size, watched + n * page_size, page_size);
         known[known_count] = {nullptr, static_cast<uint32_t>(n), 0, false};
         known_count = known_count + 1;
         known_as[n] = static_cast<uint32_t>(known_count);
@@ -110,15 +126,41 @@ Page* new_page() {
             pages[i] = {0, free_pages, bytes + i * page_size};
             free_pages = &pages[i];
         }
+        free_count += kBatch;
     }
     Page* p = free_pages;
     free_pages = p->next_free;
+    free_count--;
     p->refs = 1;
     return p;
 }
 
 void unref(Page* p) {
-    if (p && --p->refs == 0) { p->next_free = free_pages; free_pages = p; }
+    if (!p || --p->refs) return;
+    p->next_free = free_pages;
+    free_pages = p;
+    if (++free_count * page_size > kSpareBytes) madvise(p->bytes, page_size, MADV_DONTNEED);
+}
+
+// Fresh zero pages in place of what is there.
+void clear(char* at, size_t bytes, int access) {
+    if (mmap(at, bytes, access, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED)
+        die("[ocgcore-bridge] rewind: mmap failed\n");
+}
+
+// Forgets the known pages from index `first` on, which hold their original
+// content and are in no saved state: they are watched again as at the start.
+void forget(size_t first) {
+    for (size_t i = first; i < known_count;) {
+        const size_t from = known[i].number;
+        size_t n = 0; // neighbours, in the order they were written
+        for (; i < known_count && known[i].number == from + n && (from + n < unused) == (from < unused); ++i, ++n) known_as[from + n] = 0;
+        char* at = watched + from * page_size;
+        if (from >= unused) { clear(at, n * page_size, PROT_READ); continue; }
+        if (mprotect(at, n * page_size, PROT_READ) != 0) die("[ocgcore-bridge] rewind: mprotect failed\n");
+        clear(original + from * page_size, n * page_size, PROT_READ | PROT_WRITE);
+    }
+    known_count = first;
 }
 
 void* reserve(size_t bytes) {
@@ -128,18 +170,13 @@ void* reserve(size_t bytes) {
 
 } // namespace
 
-struct SavedState {
-    uint32_t refs;
-    size_t count;  // known pages at that moment; one first written later had its original content
-    Page** pages;  // null: the original content
-};
-
 bool Rewinder::start() {
     page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
     watched = heap::begin();
     watched_size = static_cast<size_t>(heap::end() - heap::begin());
     if (!watched || watched_size % page_size) return false;
     const size_t pages = watched_size / page_size;
+    unused = (static_cast<size_t>(heap::top() - watched) + page_size - 1) / page_size;
     original = static_cast<char*>(reserve(watched_size));
     known_as = static_cast<uint32_t*>(reserve(pages * sizeof *known_as));
     known = static_cast<Known*>(reserve(pages * sizeof *known));
@@ -171,7 +208,9 @@ bool Rewinder::start() {
 SavedState* Rewinder::save() {
     SavedState* s = grow<SavedState>(nullptr, 1);
     const size_t n = known_count;
-    *s = {1, n, grow<Page*>(nullptr, n ? n : 1)};
+    *s = {1, n, grow<Page*>(nullptr, n ? n : 1), saved_states, nullptr};
+    if (saved_states) saved_states->previous = s;
+    saved_states = s;
     for (size_t i = 0; i < n; ++i) {
         Known& k = known[i];
         if (k.writable && std::memcmp(memory_of(k), bytes_of(k, k.content), page_size) != 0) {
@@ -183,6 +222,7 @@ SavedState* Rewinder::save() {
         if (k.content) k.content->refs++;
         s->pages[i] = k.content;
     }
+    while (s->count && !s->pages[s->count - 1]) s->count--;
     return s;
 }
 
@@ -206,6 +246,10 @@ void Rewinder::load(SavedState* s) {
         }
         std::memcpy(memory_of(k), bytes_of(k, p), page_size);
     }
+    if (n * page_size <= kSpareBytes) return;
+    size_t needed = 0;
+    for (const SavedState* o = saved_states; o; o = o->next) needed = o->count > needed ? o->count : needed;
+    if ((n - needed) * page_size > kSpareBytes) forget(needed);
 }
 
 SavedState* Rewinder::retain(SavedState* s) {
@@ -215,6 +259,8 @@ SavedState* Rewinder::retain(SavedState* s) {
 
 void Rewinder::drop(SavedState* s) {
     if (!s || --s->refs) return;
+    (s->previous ? s->previous->next : saved_states) = s->next;
+    if (s->next) s->next->previous = s->previous;
     for (size_t i = 0; i < s->count; ++i) unref(s->pages[i]);
     std::free(s->pages);
     std::free(s);

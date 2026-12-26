@@ -18,6 +18,8 @@ void release(void* p);
 // The range, for the rewinder. Empty when closed.
 char* begin();
 char* end();
+// Nothing at or above it was ever used: it is still zero.
+char* top();
 // From now on a full range ends the process instead of falling back to malloc.
 // False, and nothing changes, when an earlier allocation already did: the range is not the whole duel.
 bool seal();

@@ -366,6 +366,44 @@ const scenarios = {
     out.push({ leftAfterExit: alive() });
   },
 
+  // Lines of a rewind fork that load a card's script for the first time (read() into
+  // memory that is watched), and one that takes far more memory than the others.
+  async rewindScripts(out) {
+    const b = startBridge();
+    await b.readyP;
+    await b.call('init', {
+      scriptDirs: [path.join(here, '../fixtures/scripts'), '', 'official'],
+      players: [
+        { startingHand: 0, board: [{ code: 73915051, loc: 2, seq: 0, pos: 10 }, { code: 55144522, loc: 2, seq: 1, pos: 10 }], main: Array(5).fill(5053103) },
+        { startingHand: 0, main: Array(5).fill(5053103) },
+      ],
+    });
+    const roots = [(await b.call('fork', { detach: true, rewind: true })).session, (await b.call('fork')).session];
+    const line = async (root, code) => {
+      const session = (await b.call('fork', { detach: true }, root)).session;
+      let st = (await b.call('state', {}, session)).state;
+      let used = false;
+      for (let i = 0; i < 20 && !(used && st.pending.kind === 'idle'); i++) {
+        const p = st.pending;
+        const answer = p.kind === 'idle' ? { action: 'activate', index: p.activatable.findIndex((a) => a.code === code) } : p.kind === 'chain' ? { index: -1 } : null;
+        used ||= p.kind === 'idle';
+        st = (answer ? await b.call('respond', { answer }, session) : await b.call('advance', { answerFirst: true }, session)).state;
+      }
+      const [me] = (await b.call('snapshot', {}, session)).players;
+      const seq = me.mzone.findIndex(Boolean);
+      const atk = seq < 0 ? null : (await b.call('query', { name: 'fieldCard', args: { ctrl: 0, loc: 4, seq } }, session)).value.atk;
+      await b.call('destroy', {}, session);
+      return { lp: me.lp, atk };
+    };
+    for (const code of [73915051, 73915051, 55144522, 73915051]) out.push({ code, rewind: await line(roots[0], code), process: await line(roots[1], code) });
+    // The memory of that line is given back (looked at on Linux only).
+    let mb = 0;
+    if (process.platform === 'linux') mb = fs.readFileSync(`/proc/${(await b.call('hello', {}, roots[0])).pid}/statm`, 'utf8').split(' ')[1] * 4096 / 1048576;
+    if (mb >= 150) console.log(`rewindScripts: ${Math.round(mb)} MB left`);
+    out.push({ givenBack: mb < 150 });
+    b.close();
+  },
+
   async ask(out) {
     const asked = [];
     const b = startBridge((msg) => { asked.push(msg.prompt.kind); return firstAnswer(msg.prompt); });
