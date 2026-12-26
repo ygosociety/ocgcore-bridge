@@ -143,13 +143,29 @@ bool Rewinder::start() {
     original = static_cast<char*>(reserve(watched_size));
     known_as = static_cast<uint32_t*>(reserve(pages * sizeof *known_as));
     known = static_cast<Known*>(reserve(pages * sizeof *known));
-    if (!original || !known_as || !known) return false;
+    struct sigaction segv{}, bus{};
+    bool handled = false;
+    const auto refused = [&] {
+        if (handled) { sigaction(SIGSEGV, &segv, nullptr); sigaction(SIGBUS, &bus, nullptr); }
+        if (original) munmap(original, watched_size);
+        if (known_as) munmap(known_as, pages * sizeof *known_as);
+        if (known) munmap(known, pages * sizeof *known);
+        heap::unseal();
+        return false;
+    };
+    if (!original || !known_as || !known) return refused();
     struct sigaction sa{};
     sa.sa_sigaction = on_fault;
     sa.sa_flags = SA_SIGINFO;
     // A write to a read-only page: SIGSEGV on Linux, SIGBUS on macOS.
-    if (sigaction(SIGSEGV, &sa, nullptr) != 0 || sigaction(SIGBUS, &sa, nullptr) != 0) return false;
-    return heap::seal() && mprotect(watched, watched_size, PROT_READ) == 0;
+    if (sigaction(SIGSEGV, nullptr, &segv) != 0 || sigaction(SIGBUS, nullptr, &bus) != 0) return refused();
+    handled = true;
+    if (sigaction(SIGSEGV, &sa, nullptr) != 0 || sigaction(SIGBUS, &sa, nullptr) != 0 || !heap::seal()) return refused();
+    if (mprotect(watched, watched_size, PROT_READ) != 0) {
+        if (mprotect(watched, watched_size, PROT_READ | PROT_WRITE) != 0) die("[ocgcore-bridge] rewind: mprotect failed\n");
+        return refused();
+    }
+    return true;
 }
 
 SavedState* Rewinder::save() {

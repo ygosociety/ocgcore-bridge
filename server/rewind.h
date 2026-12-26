@@ -21,7 +21,8 @@ struct SavedState;
 
 class Rewinder {
 public:
-    // Starts watching the duel's memory; false when the system refuses.
+    // Starts watching the duel's memory. False when the system refuses: nothing
+    // is watched then, and the process goes on as before.
     bool start();
     // The memory as it is now. One reference, the caller's.
     SavedState* save();

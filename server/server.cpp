@@ -173,7 +173,7 @@ private:
     std::string relay(const std::string& session, json msg);
     json do_fork(const json& msg);
     std::string adopt(std::shared_ptr<Channel> channel, long state);
-    [[noreturn]] void rewind_loop();
+    void rewind_loop();
     json do_batch(const json& msg);
     void close_fork(const std::string& id);
     void reap(bool wait);
@@ -200,6 +200,7 @@ private:
     bool is_fork_{false};
     bool just_forked_{false};
     bool rewind_{false};          // a fork that runs rewind_loop
+    bool may_rewind_{true};       // until a fork could not start to
     std::vector<std::string> script_dirs_{default_script_dirs()};
     std::vector<int> protocol_filters_;
 };
@@ -299,7 +300,7 @@ json Server::do_fork(const json& msg) {
     const bool child_asks = false; // a fork's prompts take the defaults
     const bool snapshots = msg.value("chainStartSnapshots", false);
     const bool detach = msg.value("detach", false);
-    const bool rewind = detach && !is_fork_ && heap::begin() && msg.value("rewind", false);
+    const bool rewind = detach && !is_fork_ && may_rewind_ && heap::begin() && msg.value("rewind", false);
     std::fflush(stderr);
     const pid_t pid = fork();
     if (pid < 0) {
@@ -346,7 +347,16 @@ json Server::do_fork(const json& msg) {
     channel->pid = pid;
     channel->fd = sv[0];
     channel->reader = std::make_unique<LineReader>(sv[0], true);
-    channel->rewind = rewind;
+    if (rewind) { // its first line: whether it could start (rewind_loop); an ordinary detached fork if not
+        std::string started;
+        if (!channel->reader->next(started)) { // it ended
+            close(channel->fd);
+            exiting_.push_back(pid);
+            may_rewind_ = false;
+            return do_fork(msg);
+        }
+        channel->rewind = may_rewind_ = started == "1";
+    }
     json out = {{"session", adopt(std::move(channel), 0)}};
     if (detach) out["detached"] = true;
     return out;
@@ -369,13 +379,20 @@ std::string Server::adopt(std::shared_ptr<Channel> channel, long state) {
 void Server::rewind_loop() {
     struct State { SavedState* saved; bool open; };
     in_effect_prompt_msgs(); // a static built on first use: before the memory is watched
-    Rewinder rewinder;
-    if (!rewinder.start()) _exit(3);
     const int fd = in_->fd();
     size_t states_size = 64, buf_size = 65536, len = 0, pos = 0;
     State* states = static_cast<State*>(std::calloc(states_size, sizeof(State)));
     char* buf = static_cast<char*>(std::malloc(buf_size));
-    if (!states || !buf) _exit(3);
+    Rewinder rewinder;
+    if (!states || !buf || !rewinder.start()) {
+        std::fprintf(stderr, "[ocgcore-bridge] rewind could not start: every fork is a process\n");
+        std::free(states);
+        std::free(buf);
+        rewind_ = false;
+        write_all(out_fd_, "0\n");
+        return;
+    }
+    if (write(out_fd_, "1\n", 2) != 2) _exit(0); // the parent is gone
     long live = 0;          // the state in memory
     bool changed = false;   // since it was saved or loaded
     states[0] = {rewinder.save(), true};

@@ -66,7 +66,8 @@ bool open(size_t bytes) {
 
 char* begin() { return reinterpret_cast<char*>(state); }
 char* end() { return range_end; }
-bool seal() { sealed = true; return !overflowed; }
+bool seal() { return sealed = !overflowed; }
+void unseal() { sealed = false; }
 
 void* allocate(size_t size) {
     if (!state) return std::malloc(size ? size : 1);

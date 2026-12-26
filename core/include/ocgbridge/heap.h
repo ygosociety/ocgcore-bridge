@@ -19,7 +19,8 @@ void release(void* p);
 char* begin();
 char* end();
 // From now on a full range ends the process instead of falling back to malloc.
-// False when an earlier allocation already did: the range is not the whole duel.
+// False, and nothing changes, when an earlier allocation already did: the range is not the whole duel.
 bool seal();
+void unseal();
 
 } // namespace ocgbridge::heap

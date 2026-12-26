@@ -520,7 +520,9 @@ They are used like any detached fork and give the same replies. Making one and g
 another costs a copy of the memory pages that differ, not a process: for a search with many short
 lines. They share a process, so they run one at a time, and all of them end if it does. Forks of
 such a fork must be detached and take no options, and none of them takes `init` or `loadCards`
-(`fork` error otherwise). A system that can't do it ignores `rewind`.
+(`fork` error otherwise). If the process can't start this way
+(the system refuses the memory, or the duel outgrew its range), a line on stderr says so and the
+fork, like all later ones, is an ordinary detached fork.
 
 ### `batch`
 
