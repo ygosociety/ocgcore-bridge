@@ -2,12 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
-## Unreleased
+## 0.1.7
 
 ### Added
 - `fork { detach: true, rewind: true }`: the detached forks of this fork are saved states of one
   process instead of processes, for searches with many short lines. The replies are the same.
-- Golden scenario `rewind`.
+- `OCGBRIDGE_REWIND=0` and `OCGBRIDGE_HEAP=0` in the environment turn off `rewind`, or the new
+  memory allocator (and `rewind` with it).
+- Golden scenarios `rewind`, `rewindScripts` and `rewindRefused`.
 
 ### Changed
 - `ocgcore-bridge` keeps the duel, its Lua states and the session in one memory range with its own
