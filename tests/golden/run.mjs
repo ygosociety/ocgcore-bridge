@@ -352,6 +352,9 @@ const scenarios = {
     let again;
     try { await b.call('init', { players: [] }, y); } catch (e) { again = e.code; }
     const pids = [await pid(), await pid(y), await pid(z)];
+    const w = await fork(y, { detach: true });
+    await b.call('exit', {}, w);
+    out.push({ exitEndsOne: (await snap(y)) === (await snap(py)) });
     out.push({ plainForkOfOne: refused, initInOne: again, oneProcess: pids[1] === pids[2] && pids[0] !== pids[1] });
     // Its process gone: every session of it is, also for a fork, which asks the process nothing.
     process.kill(pids[1], 'SIGKILL');

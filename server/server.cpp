@@ -513,6 +513,10 @@ std::string Server::relay(const std::string& session, json msg) {
     };
     if (channel->ended) throw ended();
     if (channel->rewind) {
+        if (msg.value("type", "") == "exit") { // this session's, not its process's
+            close_fork(head);
+            return json{{"id", msg.value("id", json())}, {"ok", true}, {"result", json::object()}}.dump();
+        }
         if (msg.value("type", "") == "fork") {
             if (slash != std::string::npos || !msg.value("detach", false) || msg.value("chainStartSnapshots", false))
                 throw Error("fork", "a fork made with rewind takes detached forks only, without options");
