@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -759,7 +760,14 @@ bool Server::handle(const std::string& line) {
     return true;
 }
 
+// A switch in the environment, for a server that is already installed: "0" is off.
+bool switched_off(const char* name) {
+    const char* v = std::getenv(name);
+    return v && std::strcmp(v, "0") == 0;
+}
+
 int Server::run(int argc, char** argv) {
+    may_rewind_ = !switched_off("OCGBRIDGE_REWIND");
     std::signal(SIGPIPE, SIG_IGN);
     own_in_ = std::make_unique<LineReader>(STDIN_FILENO);
     in_ = own_in_.get();
@@ -815,7 +823,7 @@ int run(int argc, char** argv, const Extensions& ext) {
     setvbuf(stderr, nullptr, _IOLBF, 0);
     // The duel and its session in one range, so that a fork can rewind them
     // (rewind.h). Not available: the `rewind` option is ignored.
-    heap::open(size_t{1} << 30);
+    if (!switched_off("OCGBRIDGE_HEAP")) heap::open(size_t{1} << 30);
     const auto server = std::make_unique<Server>(ext);
     return server->run(argc, argv);
 }

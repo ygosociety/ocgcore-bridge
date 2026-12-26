@@ -48,8 +48,12 @@ const decks = {
 };
 
 // ── a minimal protocol client (no dependencies) ──
-function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB] } = {}) {
-  const proc = spawn(bin, ['--scripts', SCRIPTS, ...data], { stdio: ['pipe', 'pipe', 'ignore'] });
+function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB], env = {}, addressSpaceKb } = {}) {
+  const command = [bin, '--scripts', SCRIPTS, ...data];
+  if (addressSpaceKb) command.unshift('sh', '-c', `ulimit -v ${addressSpaceKb}; exec "$@"`, 'sh');
+  const proc = spawn(command[0], command.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  const log = [];
+  createInterface({ input: proc.stderr }).on('line', (line) => log.push(line));
   const waiting = new Map();
   let nextId = 1;
   let ready;
@@ -73,7 +77,7 @@ function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB] } = {}) 
     waiting.set(id, { resolve, reject });
     proc.stdin.write(JSON.stringify({ ...fields, id, type, ...(session ? { session } : {}) }) + '\n');
   });
-  return { readyP, call, close: () => { proc.stdin.end(); } };
+  return { readyP, call, log, close: () => { proc.stdin.end(); } };
 }
 
 // mulberry32: a small seeded PRNG for the scripted players.
@@ -402,6 +406,36 @@ const scenarios = {
     if (mb >= 150) console.log(`rewindScripts: ${Math.round(mb)} MB left`);
     out.push({ givenBack: mb < 150 });
     b.close();
+  },
+
+  // No rewind: turned off, or refused by the system (too little address space; Linux only,
+  // macOS has no such limit). The fork and those made of it are ordinary detached forks.
+  async rewindRefused(out) {
+    const linux = process.platform === 'linux';
+    for (const [why, options, one, says] of [
+      ['on', {}, true, 0],
+      ['OCGBRIDGE_REWIND=0', { env: { OCGBRIDGE_REWIND: '0' } }, false, 0],
+      ['OCGBRIDGE_HEAP=0', { env: { OCGBRIDGE_HEAP: '0' } }, false, 0],
+      ['no room', { addressSpaceKb: linux ? 1600000 : 0 }, !linux, linux ? 1 : 0],
+    ]) {
+      const b = startBridge(null, options);
+      await b.readyP;
+      await b.call('init', { seed: 3, players: [{ main: decks.classic.main, extra: decks.classic.extra }, { main: decks.spellcasters.main, extra: decks.spellcasters.extra }] });
+      const made = [];
+      const replies = [];
+      for (const from of [undefined, undefined, 0, 2]) {
+        const r = await b.call('fork', { detach: true, rewind: true }, made[from]);
+        replies.push(r);
+        made.push(r.session);
+      }
+      const lines = [];
+      for (const session of made) { await play(b, lines, { seed: 5, maxSteps: 10, session }); lines.push({ session }); }
+      const pids = [];
+      for (const session of made) pids.push((await b.call('hello', {}, session)).pid);
+      const said = b.log.filter((l) => l.includes('rewind could not start')).length;
+      out.push({ why, asExpected: (pids[0] === pids[2] && pids[2] === pids[3]) === one && said === says, replies, last: lines.at(-2) });
+      b.close();
+    }
   },
 
   async ask(out) {

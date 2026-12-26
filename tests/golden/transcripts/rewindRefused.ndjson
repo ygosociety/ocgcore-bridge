@@ -1,0 +1,4 @@
+{"why":"on","asExpected":true,"replies":[{"detached":true,"session":"1"},{"detached":true,"session":"2"},{"detached":true,"session":"3"},{"detached":true,"session":"4"}],"last":{"stop":"steps"}}
+{"why":"OCGBRIDGE_REWIND=0","asExpected":true,"replies":[{"detached":true,"session":"1"},{"detached":true,"session":"2"},{"detached":true,"session":"3"},{"detached":true,"session":"4"}],"last":{"stop":"steps"}}
+{"why":"OCGBRIDGE_HEAP=0","asExpected":true,"replies":[{"detached":true,"session":"1"},{"detached":true,"session":"2"},{"detached":true,"session":"3"},{"detached":true,"session":"4"}],"last":{"stop":"steps"}}
+{"why":"no room","asExpected":true,"replies":[{"detached":true,"session":"1"},{"detached":true,"session":"2"},{"detached":true,"session":"3"},{"detached":true,"session":"4"}],"last":{"stop":"steps"}}
