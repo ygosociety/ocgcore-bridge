@@ -14,7 +14,8 @@ std::vector<CardRef> parse_card_refs(const uint8_t* p, const uint8_t* end, int c
     for (int i = 0; i < count && p + entry_bytes <= end; i++, p += entry_bytes) {
         CardRef r;
         std::memcpy(&r.code, p, 4);
-        r.ctrl = p[4]; r.loc = p[5]; r.seq = p[6]; r.pos = p[7];
+        // A 14-byte entry has the whole place (seq:u32 pos:u32).
+        r.ctrl = p[4]; r.loc = p[5]; r.seq = p[6]; r.pos = p[entry_bytes == 14 ? 10 : 7];
         result.push_back(r);
     }
     return result;
@@ -95,7 +96,7 @@ static std::vector<SumCardEntry> parse_sum_entries(const uint8_t*& p, const uint
     for (uint32_t i = 0; i < count && p + 18 <= end; i++, p += 18) {
         SumCardEntry e;
         std::memcpy(&e.ref.code, p, 4);
-        e.ref.ctrl = p[4]; e.ref.loc = p[5]; e.ref.seq = p[6]; e.ref.pos = p[7];
+        e.ref.ctrl = p[4]; e.ref.loc = p[5]; e.ref.seq = p[6]; e.ref.pos = p[10];
         std::memcpy(&e.sum_param, p + 14, 4);
         result.push_back(e);
     }

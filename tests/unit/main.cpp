@@ -230,6 +230,27 @@ TEST(select_sum) {
     CHECK(ok);
 }
 
+TEST(select_card_and_sum_positions) {
+    // Each entry's place is [ctrl:u8 loc:u8 seq:u32 pos:u32].
+    W c;
+    c.u8(MSG_SELECT_CARD).u8(0).u8(0).u32(1).u32(1).u32(1).u32(100).loc_info(1, LOCATION_MZONE, 2, POS_FACEUP_DEFENSE);
+    SelectCardData cd = parse_select_card_data(c.b);
+    CHECK_EQ(cd.candidates.size(), size_t(1));
+    CHECK_EQ(cd.candidates[0].seq, 2);
+    CHECK_EQ(cd.candidates[0].pos, POS_FACEUP_DEFENSE);
+    W s;
+    s.u8(MSG_SELECT_SUM).u8(0).u8(0).u32(8).u32(1).u32(1);
+    s.u32(1).u32(100).loc_info(1, LOCATION_MZONE, 3, POS_FACEUP_ATTACK).u32(4);
+    s.u32(2).u32(101).loc_info(0, LOCATION_MZONE, 1, POS_FACEDOWN_DEFENSE).u32(4).u32(102).loc_info(0, LOCATION_HAND, 4, POS_FACEDOWN).u32(4);
+    SelectSumData sd = parse_select_sum_data(s.b);
+    CHECK_EQ(sd.must_select.size(), size_t(1));
+    CHECK_EQ(sd.must_select[0].ref.pos, POS_FACEUP_ATTACK);
+    CHECK_EQ(sd.select.size(), size_t(2));
+    CHECK_EQ(sd.select[0].ref.pos, POS_FACEDOWN_DEFENSE);
+    CHECK_EQ(sd.select[1].ref.seq, 4);
+    CHECK_EQ(sd.select[1].ref.pos, POS_FACEDOWN);
+}
+
 TEST(select_sum_fewest_first) {
     // The exact solver prefers fewer cards: the single 8 rather than 4 + 4.
     auto buf = sum_msg(false, 8, 1, 3, {4, 4, 8});
