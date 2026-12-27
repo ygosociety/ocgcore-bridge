@@ -304,6 +304,20 @@ TEST(place) {
     CHECK(!ok); CHECK_EQ(why, std::string("wrong number of zones"));
 }
 
+TEST(place_hint_outside_the_zones) {
+    // No such zone: the first free one, as without a hint. 0x3: own Monster Zones 0-1 are taken.
+    for (uint32_t loc : {uint32_t(LOCATION_MZONE), uint32_t(LOCATION_SZONE)})
+        for (uint32_t seq : {8u, 23u, 31u, 32u, 40u, 99u, 255u, 256u, 259u, 0xffffffffu}) {
+            ZoneHint z{loc, seq};
+            CHECK(place_response(0, 1, 0x3, &z) == std::vector<uint8_t>({0, LOCATION_MZONE, 2}));
+        }
+    ZoneHint seven{LOCATION_MZONE, 7};
+    CHECK(place_response(0, 1, 0x3, &seven) == std::vector<uint8_t>({0, LOCATION_MZONE, 2}));
+    ZoneHint emz{LOCATION_MZONE, 6}, pendulum{LOCATION_SZONE, 7};
+    CHECK(place_response(0, 1, 0x3, &emz) == std::vector<uint8_t>({0, LOCATION_MZONE, 6}));
+    CHECK(place_response(0, 1, 0x3, &pendulum) == std::vector<uint8_t>({0, LOCATION_SZONE, 7}));
+}
+
 TEST(small_prompts) {
     W yn; yn.u8(MSG_SELECT_YESNO).u8(0).u64(1234);
     CHECK_EQ(parse_prompt(yn.b).description, 1234ull);
@@ -667,6 +681,26 @@ TEST(sum_materials_hint) {
         h.materials = {{LOCATION_MZONE, 1}, {LOCATION_MZONE, 2}};
         h.hold_players = 1;
         CHECK(s.auto_answer(h) == AnswerStatus::Held);
+    }
+}
+
+TEST(place_hint_in_a_duel) {
+    // A Normal Summon with a hinted zone that does not exist: one default answer, the monster is summoned.
+    const CardDatabase db = sum_duel_cards();
+    for (uint32_t seq : {3u, 7u, 40u, 99u, 259u}) {
+        Session s(&db, "");
+        DuelSetup d;
+        for (auto& p : d.players) { p.starting_hand = 1; p.main = {900002, 900002, 900002, 900002, 900002}; }
+        s.start(d);
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] == MSG_SELECT_IDLECMD);
+        s.submit(answer(s.pending_buf(), {{"action", "summon"}, {"index", 0}}));
+        Hints h;
+        h.place = ZoneHint{LOCATION_MZONE, seq};
+        std::vector<Answered> log;
+        s.advance(20, h, false, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && log[0].msg == MSG_SELECT_PLACE && log[0].directed == (seq == 3));
+        CHECK_EQ(monster_at(s, seq == 3 ? 3 : 0), 900002u);
     }
 }
 

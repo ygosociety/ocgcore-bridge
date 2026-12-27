@@ -93,9 +93,8 @@ const std::set<uint8_t>& in_effect_prompt_msgs() {
 }
 
 static bool zone_free(uint32_t flag, const ZoneHint& z) {
-    const uint8_t seq = static_cast<uint8_t>(z.seq);
-    uint32_t bit = (z.loc == LOCATION_SZONE) ? (1u << (seq + 8)) : (1u << seq);
-    return !(bit & flag);
+    const uint32_t bit = zone_bit(z);
+    return bit && !(bit & flag);
 }
 
 // Runs before_default() and leaves answer_pending() when it answered or held.

@@ -441,6 +441,11 @@ uint64_t lowest_n_bits(uint64_t available, int count) {
     return result;
 }
 
+uint32_t zone_bit(const ZoneHint& z) {
+    if (z.loc == LOCATION_SZONE) return z.seq < 8 ? 1u << (z.seq + 8) : 0;
+    return z.seq < 7 ? 1u << z.seq : 0;
+}
+
 std::vector<uint8_t> place_response(uint8_t playerid, int count, uint32_t flag, const ZoneHint* preferred) {
     std::vector<uint8_t> resp;
     if (count > 0) resp.reserve(static_cast<size_t>(count) * 3);
@@ -455,8 +460,8 @@ std::vector<uint8_t> place_response(uint8_t playerid, int count, uint32_t flag, 
             loc_byte = (preferred->loc == LOCATION_SZONE) ? LOCATION_SZONE : LOCATION_MZONE;
             seq_byte = static_cast<uint8_t>(preferred->seq);
             sel_pl = playerid;
-            uint32_t bit = (loc_byte == LOCATION_SZONE) ? (1u << (seq_byte + 8)) : (1u << seq_byte);
-            have_zone = !(bit & flag);
+            const uint32_t bit = zone_bit(*preferred);
+            have_zone = bit && !(bit & flag);
         }
 
         if (!have_zone) {

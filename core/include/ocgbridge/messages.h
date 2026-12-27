@@ -194,6 +194,8 @@ uint64_t lowest_n_bits(uint64_t available, int count);
 // Trap Zone, anything else = Monster Zone) is tried first for every pick;
 // otherwise the first free zone: own mzone, own szone, opponent's mzone, szone.
 struct ZoneHint { uint32_t loc{0}; uint32_t seq{0}; };
+// The hinted zone's bit in a place flag (own field); 0: there is no such zone.
+uint32_t zone_bit(const ZoneHint& z);
 std::vector<uint8_t> place_response(uint8_t playerid, int count, uint32_t flag, const ZoneHint* preferred);
 
 // Encoders for the response layouts the engine reads.
