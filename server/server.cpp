@@ -638,15 +638,19 @@ int Server::run(int argc, char** argv) {
         } else { std::fprintf(stderr, "unknown argument: %s\n", a.c_str()); return 2; }
     }
     // Ready once the command line's card data is loaded: a client's request
-    // timeouts never include the load.
+    // timeouts never include the load. Data that could not be read is reported
+    // there; the client may load other data.
+    json ready = {{"type", "ready"}, {"protocol", protocol::VERSION}, {"version", OCGBRIDGE_VERSION}};
     try {
         load_cards(load);
     } catch (const Error& e) {
         std::fprintf(stderr, "[ocgcore-bridge] %s\n", e.what());
+        ready["error"] = {{"code", e.code}, {"message", e.what()}};
     }
     session_.set_script_dirs(script_dirs_);
     if (ext_.setup) ext_.setup(session_);
-    send({{"type", "ready"}, {"protocol", protocol::VERSION}, {"version", OCGBRIDGE_VERSION}});
+    // A path is not always UTF-8.
+    write_all(out_fd_, ready.dump(-1, ' ', false, json::error_handler_t::replace) + "\n");
     std::string line;
     while (next_line(line)) {
         if (line.empty()) continue;

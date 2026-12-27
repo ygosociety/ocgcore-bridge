@@ -54,6 +54,21 @@ test('hello and init', { skip }, async () => {
   }
 });
 
+test('card data that could not be read', { skip }, async () => {
+  const b = await start({ cdb: [], cardsJson: path.join(__dirname, 'missing.json') });
+  try {
+    assert.ok(b.cardsError instanceof BridgeError);
+    assert.equal(b.cardsError.code, 'cards');
+    assert.match(b.cardsError.message, /missing\.json/);
+    assert.ok((await b.loadCards({ cdb: CDB })).added > 10000);
+  } finally {
+    b.close();
+  }
+  const ok = await start();
+  assert.equal(ok.cardsError, undefined);
+  ok.close();
+});
+
 test('respond, advance and the auto-responder', { skip }, async () => {
   const b = await start();
   try {

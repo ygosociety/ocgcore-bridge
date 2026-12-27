@@ -67,6 +67,20 @@ const tests = {
     assert.equal((await s.next()).result.players[0].mzone[3]?.code, 600);
     s.end();
   },
+
+  // Card data of the command line that could not be read: ready says so, and the server still runs.
+  async cardsNotRead() {
+    const missing = start('--cards-json', path.join(fixtures, 'missing.json'));
+    const r = await missing.next();
+    assert.deepEqual([r.type, r.protocol, r.error?.code], ['ready', 1, 'cards'], JSON.stringify(r));
+    assert.match(r.error.message, /missing\.json/);
+    missing.send({ id: 1, type: 'loadCards', json: path.join(fixtures, 'mini-cards.json') });
+    assert.equal((await missing.next()).result.added, 7);
+    missing.end();
+    const read = start('--cards-json', path.join(fixtures, 'mini-cards.json'));
+    assert.ok(!('error' in (await read.next())));
+    read.end();
+  },
 };
 
 const timer = setTimeout(() => { console.error('server: no reply in 30 s'); process.exit(1); }, 30_000);

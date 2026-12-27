@@ -29,7 +29,7 @@ API (every method returns a Promise; a fork has the same methods):
 
 | Method | Request |
 |---|---|
-| `Bridge.start(options)` | spawns the binary, waits for `ready` |
+| `Bridge.start(options)` | spawns the binary, waits for `ready`; `cardsError` is set when its card data could not be read |
 | `hello()`, `loadCards(source)` | `hello`, `loadCards` |
 | `init(options)`, `state()`, `pending()` | `init`, `state` |
 | `respond(answer, { then, max, hints })` | `respond` |
