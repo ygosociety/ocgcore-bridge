@@ -154,6 +154,11 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                 int i = find_by_loc_seq(td.cards, tz.loc, tz.seq);
                 if (i >= 0 && i < 32) bitmask |= (1u << i);
             }
+            // Too few or too many tributes: the engine would refuse them.
+            uint32_t count = 0, release = 0;
+            for (size_t i = 0; i < td.cards.size() && i < 32; ++i)
+                if (bitmask & (1u << i)) { ++count; release += td.release[i]; }
+            if (count > td.max || release < td.min) bitmask = 0;
             if (bitmask == 0) { BEFORE_DEFAULT(); }
             answer_directed_ = bitmask != 0;
             if (bitmask == 0) {

@@ -610,6 +610,50 @@ TEST(card_materials_hint) {
     }
 }
 
+TEST(tributes_hint) {
+    // A Tribute Summon of a Level 7 monster (2 tributes) or a Level 5 one (1), with monsters in Monster Zones 0-3.
+    CardDatabase db;
+    for (uint32_t code = 900201; code <= 900206; ++code) {
+        CardEntry e;
+        e.code = code; e.type = TYPE_MONSTER | TYPE_NORMAL; e.level = code == 900205 ? 7 : code == 900206 ? 5 : 4; e.attack = 1000; e.race = 1; e.attribute = 1;
+        db.add(e);
+    }
+    struct Case { uint32_t summon; std::vector<uint32_t> seqs; bool used; std::vector<uint32_t> tributed; };
+    const Case cases[] = {
+        {900205, {1, 3}, true, {1, 3}}, {900206, {2}, true, {2}}, // enough: as hinted
+        {900205, {3}, false, {0, 1}},                             // too few: the default answer
+        {900206, {2, 3}, false, {0}},                             // too many
+    };
+    for (const auto& c : cases) {
+        Session s(&db, "");
+        DuelSetup d;
+        for (auto& p : d.players) { p.starting_hand = 0; p.main = {900201, 900201, 900201, 900201, 900201}; }
+        BoardCard h;
+        h.code = c.summon; h.loc = LOCATION_HAND; h.pos = POS_FACEDOWN;
+        d.players[0].board.push_back(h);
+        for (uint32_t i = 0; i < 4; ++i) {
+            BoardCard b;
+            b.code = 900201 + i; b.loc = LOCATION_MZONE; b.seq = i; b.pos = POS_FACEUP_ATTACK;
+            d.players[0].board.push_back(b);
+        }
+        s.start(d);
+        s.submit(answer(s.pending_buf(), {{"action", "summon"}, {"index", 0}}));
+        s.process();
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] == MSG_SELECT_TRIBUTE);
+        Hints hints;
+        for (uint32_t seq : c.seqs) hints.tributes.push_back({LOCATION_MZONE, seq});
+        std::vector<Answered> log;
+        s.advance(20, hints, true, &log);
+        CHECK_EQ(log.size(), size_t(2)); // the tributes, the zone
+        CHECK(!log.empty() && log[0].directed == c.used);
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] != MSG_SELECT_TRIBUTE);
+        std::vector<uint32_t> tributed;
+        const json zones = s.snapshot()[0]["mzone"];
+        for (uint32_t seq = 0; seq < 4; ++seq) if (zones[seq].is_null() || zones[seq]["code"] != 900201 + seq) tributed.push_back(seq);
+        CHECK(tributed == c.tributed);
+    }
+}
+
 TEST(filters_registry) {
     Session s(nullptr, "");
     int seen = 0;
