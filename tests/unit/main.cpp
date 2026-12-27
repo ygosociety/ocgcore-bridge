@@ -62,6 +62,24 @@ TEST(hex_roundtrip) {
     CHECK(!from_hex("zz", back));
 }
 
+TEST(idle_reposition) {
+    // Entries of 7 bytes, [code:u32 ctrl:u8 loc:u8 seq:u8]: they have no position, so pos is 0 as in the other lists.
+    W w;
+    w.u8(MSG_SELECT_IDLECMD).u8(0).u32(0).u32(0);
+    w.u32(2).u32(100).u8(0).u8(LOCATION_MZONE).u8(1).u32(46986414).u8(0).u8(LOCATION_MZONE).u8(3);
+    w.u32(1).u32(200).u8(0).u8(LOCATION_HAND).u32(2);
+    w.u32(0).u32(0).u8(1).u8(1).u8(0);
+    IdleData d = parse_idle_data(w.b);
+    CHECK_EQ(d.reposition.size(), size_t(2));
+    CHECK_EQ(d.reposition[0].seq, 1);
+    CHECK_EQ(d.reposition[0].pos, 0);
+    CHECK_EQ(d.reposition[1].code, 46986414u);
+    CHECK_EQ(d.reposition[1].seq, 3);
+    CHECK_EQ(d.reposition[1].pos, 0);
+    CHECK_EQ(d.mset.size(), size_t(1));
+    CHECK_EQ(d.mset[0].code, 200u);
+}
+
 // A real MSG_SELECT_IDLECMD (a turn-1 Main Phase with three Spells in hand).
 TEST(idle_decode) {
     std::vector<uint8_t> buf;

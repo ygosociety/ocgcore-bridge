@@ -202,7 +202,7 @@ Every prompt has `msg` (`MSG_*`), `kind`, `player`, `hint` (the `HINT_SELECTMSG`
 | `announceNumber` | 143 | `options` |
 | `rps` | 132 | (none; `player` is the round's step byte) |
 
-A CardRef is `{ code, ctrl, loc, seq, pos }`.
+A CardRef is `{ code, ctrl, loc, seq, pos }` (`pos` is 0 in the `idle` lists: the engine gives none there).
 
 ### Answers
 
