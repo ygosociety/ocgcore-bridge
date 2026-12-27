@@ -209,7 +209,8 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                     if (i >= 0) idxs.push_back(static_cast<uint8_t>(i));
                 }
                 // Only when every named material is a candidate.
-                if (idxs.size() == hints.materials.size() && idxs.size() >= sd.min) {
+                const bool distinct = std::set<uint8_t>(idxs.begin(), idxs.end()).size() == idxs.size();
+                if (idxs.size() == hints.materials.size() && idxs.size() >= sd.min && idxs.size() <= sd.max && distinct) {
                     submit(encode_card_indices(idxs));
                     answer_directed_ = true;
                     return true;

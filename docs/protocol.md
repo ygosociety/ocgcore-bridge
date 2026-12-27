@@ -313,6 +313,7 @@ Before the built-in default, in this order: the hints, the ask hook (`ask` kinds
 | `autorespond` | (default true) false: nothing is answered automatically |
 
 A place hint matches the first candidate at that `loc` / `seq`, whoever controls it.
+Materials that a `card` prompt would refuse (more than `max`, or one card twice) are not used.
 
 ### The ask hook
 

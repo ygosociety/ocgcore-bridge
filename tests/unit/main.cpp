@@ -546,6 +546,52 @@ TEST(queries_registry) {
     CHECK(!s.has_query("twice"));
 }
 
+TEST(card_materials_hint) {
+    // A duel at a "pick 1 or 2" prompt (fixtures/pick-scripts), with monsters in Monster Zones 1-4.
+    CardDatabase db;
+    for (uint32_t code = 900101; code <= 900105; ++code) {
+        CardEntry e;
+        e.code = code; e.type = TYPE_MONSTER | (code == 900101 ? TYPE_EFFECT : TYPE_NORMAL); e.level = 4; e.attack = 1000; e.race = 1; e.attribute = 1;
+        db.add(e);
+    }
+    struct Case { std::vector<uint32_t> seqs; bool used; std::vector<uint32_t> sent; };
+    const Case cases[] = {
+        {{3}, true, {3}}, {{2, 4}, true, {2, 4}}, // 1 and 2 cards: as hinted
+        {{2, 3, 4}, false, {1}},                  // more than the prompt takes: the default answer
+        {{3, 3}, false, {1}},                     // one card twice
+    };
+    for (const auto& c : cases) {
+        Session s(&db, fixture("pick-scripts"));
+        s.set_script_dirs({""});
+        s.set_preload_scripts({});
+        DuelSetup d;
+        for (auto& p : d.players) { p.starting_hand = 0; p.main = {900102, 900102, 900102, 900102, 900102}; }
+        for (uint32_t i = 0; i < 5; ++i) {
+            BoardCard b;
+            b.code = 900101 + i; b.loc = LOCATION_MZONE; b.seq = i; b.pos = POS_FACEUP_ATTACK;
+            d.players[0].board.push_back(b);
+        }
+        s.start(d);
+        for (int i = 0; i < 10 && s.pending_buf().size() > 1 && s.pending_buf()[0] != MSG_SELECT_CARD; ++i) {
+            s.submit(s.pending_buf()[0] == MSG_SELECT_IDLECMD ? answer(s.pending_buf(), {{"action", "activate"}, {"index", 0}})
+                                                             : answer(s.pending_buf(), {{"index", -1}}));
+            s.process();
+        }
+        CHECK(s.pending_buf().size() > 1 && s.pending_buf()[0] == MSG_SELECT_CARD);
+        Hints h;
+        for (uint32_t seq : c.seqs) h.materials.push_back({LOCATION_MZONE, seq});
+        std::vector<Answered> log;
+        s.advance(20, h, true, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && log[0].directed == c.used);
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] != MSG_SELECT_CARD);
+        std::vector<uint32_t> gone;
+        const json zones = s.snapshot()[0]["mzone"];
+        for (uint32_t seq = 0; seq < 5; ++seq) if (zones[seq].is_null()) gone.push_back(seq);
+        CHECK(gone == c.sent);
+    }
+}
+
 TEST(filters_registry) {
     Session s(nullptr, "");
     int seen = 0;
