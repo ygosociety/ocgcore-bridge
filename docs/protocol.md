@@ -305,7 +305,7 @@ Before the built-in default, in this order: the hints, the ask hook (`ask` kinds
 |---|---|
 | `place` | `{ loc, seq }`: the zone for a one-zone `place` (`loc` 8 = Spell & Trap Zone, else Monster Zone); also tried first for each zone of a `place` / `disfield` |
 | `tributes` | `[{ loc, seq }]`: the `tribute` candidates at these places |
-| `materials` | `[{ loc, seq }]`: the `card` / `sum` candidates at these places, used only when every one is a candidate (for `card`: and at least `min`) |
+| `materials` | `[{ loc, seq }]`: the `card` / `sum` candidates at these places, used only when every one is a candidate (for `card`: and at least `min`; for `sum`: and they make the sum) |
 | `attackTarget` | `{ loc, seq }`: the `card` candidate there |
 | `deferCardSelect` | leave a `card` prompt unanswered (after `attackTarget` / `materials`) |
 | `ask` | (default true) the ask hook may be asked |

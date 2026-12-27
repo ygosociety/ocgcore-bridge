@@ -235,7 +235,7 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                     int i = find_by_loc_seq(refs, mz.loc, mz.seq);
                     if (i >= 0) idxs.push_back(static_cast<uint8_t>(i));
                 }
-                if (idxs.size() == hints.materials.size()) {
+                if (idxs.size() == hints.materials.size() && select_sum_accepts(sd, idxs)) {
                     submit(encode_card_indices(idxs));
                     answer_directed_ = true;
                     return true;

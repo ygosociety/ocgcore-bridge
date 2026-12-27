@@ -583,6 +583,93 @@ TEST(filters_registry) {
     CHECK(s.preload_scripts() == default_preload_scripts());
 }
 
+// A duel at a "total Level 8" prompt (fixtures/sum-scripts): Levels 4, 3, 5 and 4 in Monster Zones 1-4.
+static CardDatabase sum_duel_cards() {
+    CardDatabase db;
+    uint32_t code = 900001;
+    for (uint32_t level : {1u, 4u, 3u, 5u, 4u}) {
+        CardEntry e;
+        e.code = code++; e.type = TYPE_MONSTER | (level == 1 ? TYPE_EFFECT : TYPE_NORMAL); e.level = level; e.attack = 1000; e.race = 1; e.attribute = 1;
+        db.add(e);
+    }
+    return db;
+}
+
+static bool to_sum_prompt(Session& s) {
+    s.set_script_dirs({""});
+    s.set_preload_scripts({});
+    DuelSetup d;
+    for (auto& p : d.players) { p.starting_hand = 0; p.main = {900002, 900002, 900002, 900002, 900002}; }
+    for (uint32_t i = 0; i < 5; ++i) {
+        BoardCard c;
+        c.code = 900001 + i; c.loc = LOCATION_MZONE; c.seq = i; c.pos = POS_FACEUP_ATTACK;
+        d.players[0].board.push_back(c);
+    }
+    s.start(d);
+    for (int i = 0; i < 10 && s.pending_buf().size() > 1 && s.pending_buf()[0] != MSG_SELECT_SUM; ++i) {
+        const uint8_t t = s.pending_buf()[0];
+        std::vector<uint8_t> r = t == MSG_SELECT_IDLECMD ? answer(s.pending_buf(), {{"action", "activate"}, {"index", 0}})
+                                                         : answer(s.pending_buf(), {{"index", -1}});
+        if (r.empty()) return false;
+        s.submit(r);
+        s.process();
+    }
+    return s.pending_buf().size() > 1 && s.pending_buf()[0] == MSG_SELECT_SUM;
+}
+
+static uint32_t monster_at(Session& s, size_t seq) {
+    const json c = s.snapshot()[0]["mzone"][seq];
+    return c.is_null() ? 0 : c["code"].get<uint32_t>();
+}
+
+static size_t monsters_left(Session& s) {
+    size_t n = 0;
+    for (size_t seq = 0; seq < 5; ++seq) if (monster_at(s, seq)) ++n;
+    return n;
+}
+
+TEST(sum_materials_hint) {
+    const CardDatabase db = sum_duel_cards();
+    const std::string scripts = fixture("sum-scripts");
+    {
+        // 3 + 5: the hinted cards are sent.
+        Session s(&db, scripts);
+        CHECK(to_sum_prompt(s));
+        Hints h;
+        h.materials = {{LOCATION_MZONE, 2}, {LOCATION_MZONE, 3}};
+        std::vector<Answered> log;
+        s.advance(20, h, true, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && log[0].directed);
+        CHECK_EQ(monsters_left(s), size_t(3));
+        CHECK_EQ(monster_at(s, 2), 0u);
+        CHECK_EQ(monster_at(s, 3), 0u);
+    }
+    {
+        // 4 + 3 is not 8: the default answer, once, and the duel goes on.
+        Session s(&db, scripts);
+        CHECK(to_sum_prompt(s));
+        Hints h;
+        h.materials = {{LOCATION_MZONE, 1}, {LOCATION_MZONE, 2}};
+        std::vector<Answered> log;
+        s.advance(20, h, true, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && !log[0].directed);
+        CHECK_EQ(monsters_left(s), size_t(3));
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] != MSG_SELECT_SUM);
+    }
+    {
+        // With the prompt kind held for the player, it is left to them.
+        Session s(&db, scripts);
+        s.responder().hold_msgs.insert(MSG_SELECT_SUM);
+        CHECK(to_sum_prompt(s));
+        Hints h;
+        h.materials = {{LOCATION_MZONE, 1}, {LOCATION_MZONE, 2}};
+        h.hold_players = 1;
+        CHECK(s.auto_answer(h) == AnswerStatus::Held);
+    }
+}
+
 int main(int argc, char** argv) {
     const char* only = argc > 1 ? argv[1] : nullptr;
     for (auto& [name, fn] : tests()) {
