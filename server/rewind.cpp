@@ -199,18 +199,18 @@ void* reserve(size_t bytes) {
 // into it, compared with the same writes into plain memory; then the memory is put back as it was.
 // A process that dies here is the same refusal for its parent (do_fork answers with an ordinary fork).
 bool Rewinder::self_test() {
-    if (const char* v = std::getenv("OCGBRIDGE_REWIND_SELFTEST")) { // for the tests
-        if (std::strcmp(v, "crash") == 0) std::abort();
-        if (std::strcmp(v, "fail") == 0) return false;
-    }
+    const char* const forced = std::getenv("OCGBRIDGE_REWIND_SELFTEST"); // for the tests
+    if (forced && std::strcmp(forced, "crash") == 0) std::abort();
     constexpr size_t kPages = 8;
     const size_t len = kPages * page_size;
     char* const ref = static_cast<char*>(reserve(len));
     if (!ref) return false;
     SavedState* const before = save();
-    char* const buf = static_cast<char*>(::operator new(len, std::nothrow));
-    bool same = buf != nullptr;
+    char* const block = static_cast<char*>(::operator new(len + page_size, std::nothrow));
+    bool same = block != nullptr;
     if (same) {
+        char* const buf = block + (page_size - reinterpret_cast<uintptr_t>(block) % page_size) % page_size; // on a page border
+        std::memcpy(ref, buf, len); // both start equal; a read leaves the pages closed
         const auto both = [&](auto&& op) { op(buf); op(ref); };
         // a page at a time, each first write starting below the border
         for (size_t i = 1; i < kPages; ++i) {
@@ -220,7 +220,7 @@ bool Rewinder::self_test() {
             }
         }
         both([](char* b) { std::memset(b, 0xA5, 1); });
-        for (size_t off = 0; off < 300 && same; off += 7) {
+        for (size_t off = 0; off < 300; off += 7) {
             both([&](char* b) {
                 std::memcpy(b + 2 * page_size - 150 + off, b + page_size + off, 200 + off);
                 std::memmove(b + 3 * page_size - 100, b + 3 * page_size - 60 + off, 180);
@@ -228,10 +228,11 @@ bool Rewinder::self_test() {
                 std::strcpy(b + 5 * page_size - 10 + off % 5, "abcdefghijklmnopqrstuvwxyz0123456789 abcdefghijklmnopqrstuvwxyz");
             });
         }
-        std::memset(buf, 0x5A, len); // all pages in one call
-        std::memset(ref, 0x5A, len);
+        if (forced && std::strcmp(forced, "fail") == 0) buf[3 * page_size] ^= 1; // one wrong bit is found
         same = std::memcmp(buf, ref, len) == 0;
-        ::operator delete(buf);
+        both([&](char* b) { std::memset(b, 0x5A, len); }); // all pages in one call
+        same = same && std::memcmp(buf, ref, len) == 0;
+        ::operator delete(block);
     }
     load(before); // the duel's memory as it was, the allocator's state included
     drop(before);
