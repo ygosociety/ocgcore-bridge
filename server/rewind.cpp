@@ -211,7 +211,8 @@ bool Rewinder::self_test() {
     if (same) {
         char* const buf = block + (page_size - reinterpret_cast<uintptr_t>(block) % page_size) % page_size; // on a page border
         std::memcpy(ref, buf, len); // both start equal; a read leaves the pages closed
-        const auto both = [&](auto&& op) { op(buf); op(ref); };
+        // after each write, as a later one may cover it
+        const auto both = [&](auto&& op) { op(buf); op(ref); same = same && std::memcmp(buf, ref, len) == 0; };
         // a page at a time, each first write starting below the border
         for (size_t i = 1; i < kPages; ++i) {
             for (const size_t before_border : {size_t{1}, size_t{7}, size_t{16}, size_t{31}, size_t{33}, size_t{64}, size_t{129}}) {
@@ -229,9 +230,8 @@ bool Rewinder::self_test() {
             });
         }
         if (forced && std::strcmp(forced, "fail") == 0) buf[3 * page_size] ^= 1; // one wrong bit is found
-        same = std::memcmp(buf, ref, len) == 0;
-        both([&](char* b) { std::memset(b, 0x5A, len); }); // all pages in one call
         same = same && std::memcmp(buf, ref, len) == 0;
+        both([&](char* b) { std::memset(b, 0x5A, len); }); // all pages in one call
         ::operator delete(block);
     }
     load(before); // the duel's memory as it was, the allocator's state included
