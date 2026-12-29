@@ -351,6 +351,7 @@ json Server::do_fork(const json& msg) {
     if (rewind) { // its first line: whether it could start (rewind_loop); an ordinary detached fork if not
         std::string started;
         if (!channel->reader->next(started)) { // it ended
+            std::fprintf(stderr, "[ocgcore-bridge] rewind could not start: the process ended at start-up\n");
             close(channel->fd);
             exiting_.push_back(pid);
             may_rewind_ = false;

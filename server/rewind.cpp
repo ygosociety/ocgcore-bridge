@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <new>
 
 #include <sys/mman.h>
@@ -99,14 +100,8 @@ void set_writable(Known& k, bool on) {
     k.quiet = 0;
 }
 
-void on_fault(int sig, siginfo_t* info, void*) {
-    char* at = static_cast<char*>(info->si_addr);
-    const size_t n = at >= watched && at < watched + watched_size ? static_cast<size_t>(at - watched) / page_size : SIZE_MAX;
-    if (n == SIZE_MAX || (known_as[n] && known[known_as[n] - 1].writable)) {
-        // Not ours: the default action, when the write runs again.
-        std::signal(sig, SIG_DFL);
-        return;
-    }
+// Makes page n writable, keeping what it held. Not for a page that is already writable.
+void open_page(size_t n) {
     if (!known_as[n]) {
         if (n < unused) std::memcpy(original + n * page_size, watched + n * page_size, page_size);
         known[known_count] = {nullptr, static_cast<uint32_t>(n), 0, false};
@@ -114,6 +109,33 @@ void on_fault(int sig, siginfo_t* info, void*) {
         known_as[n] = static_cast<uint32_t>(known_count);
     }
     set_writable(known[known_as[n] - 1], true);
+}
+
+bool is_writable(size_t n) { return known_as[n] && known[known_as[n] - 1].writable; }
+
+// A line on stderr without stdio: the handler may run anywhere.
+void say_fault(const char* what, const char* at) {
+    char m[160];
+    size_t l = 0;
+    const auto put = [&](const char* t) { while (*t && l + 1 < sizeof m) m[l++] = *t++; };
+    put("[ocgcore-bridge] rewind: "); put(what); put(" at 0x");
+    for (int shift = static_cast<int>(sizeof(uintptr_t) * 8) - 4; shift >= 0; shift -= 4) m[l++] = "0123456789abcdef"[(reinterpret_cast<uintptr_t>(at) >> shift) & 15];
+    m[l++] = '\n';
+    const ssize_t w = write(STDERR_FILENO, m, l);
+    (void)w;
+}
+
+void on_fault(int sig, siginfo_t* info, void*) {
+    char* at = static_cast<char*>(info->si_addr);
+    const size_t n = at >= watched && at < watched + watched_size ? static_cast<size_t>(at - watched) / page_size : SIZE_MAX;
+    if (n != SIZE_MAX && !is_writable(n)) { open_page(n); return; }
+    // The fault address is on a page that is open already (or outside the duel's memory). A store that
+    // crosses into the next page may be reported on the first: open the next page if it is still
+    // closed and run the store again. A store that really is wrong ends here, with its address said.
+    if (n != SIZE_MAX && (n + 1) * page_size < watched_size && !is_writable(n + 1)) { open_page(n + 1); return; }
+    say_fault(n == SIZE_MAX ? "fault outside the duel's memory" : "fault on a page already writable", at);
+    // Not ours: the default action, when the write runs again.
+    std::signal(sig, SIG_DFL);
 }
 
 Page* new_page() {
@@ -170,6 +192,54 @@ void* reserve(size_t bytes) {
 
 } // namespace
 
+// The libc string functions write into protected pages like any code, and the CPU's vector stores
+// cross page borders: a system where such a store is not retried after the handler (an emulator,
+// a library built for another CPU) must not get a rewind process. Writes of every size and offset
+// around page borders into a fresh block, the first write to each page being the one that crosses
+// into it, compared with the same writes into plain memory; then the memory is put back as it was.
+// A process that dies here is the same refusal for its parent (do_fork answers with an ordinary fork).
+bool Rewinder::self_test() {
+    if (const char* v = std::getenv("OCGBRIDGE_REWIND_SELFTEST")) { // for the tests
+        if (std::strcmp(v, "crash") == 0) std::abort();
+        if (std::strcmp(v, "fail") == 0) return false;
+    }
+    constexpr size_t kPages = 8;
+    const size_t len = kPages * page_size;
+    char* const ref = static_cast<char*>(reserve(len));
+    if (!ref) return false;
+    SavedState* const before = save();
+    char* const buf = static_cast<char*>(::operator new(len, std::nothrow));
+    bool same = buf != nullptr;
+    if (same) {
+        const auto both = [&](auto&& op) { op(buf); op(ref); };
+        // a page at a time, each first write starting below the border
+        for (size_t i = 1; i < kPages; ++i) {
+            for (const size_t before_border : {size_t{1}, size_t{7}, size_t{16}, size_t{31}, size_t{33}, size_t{64}, size_t{129}}) {
+                const size_t from = i * page_size - before_border;
+                both([&](char* b) { std::memset(b + from, static_cast<int>(i * 16 + before_border), before_border + 40); });
+            }
+        }
+        both([](char* b) { std::memset(b, 0xA5, 1); });
+        for (size_t off = 0; off < 300 && same; off += 7) {
+            both([&](char* b) {
+                std::memcpy(b + 2 * page_size - 150 + off, b + page_size + off, 200 + off);
+                std::memmove(b + 3 * page_size - 100, b + 3 * page_size - 60 + off, 180);
+                std::memmove(b + 4 * page_size - 20 + off, b + 4 * page_size - 100, 240);
+                std::strcpy(b + 5 * page_size - 10 + off % 5, "abcdefghijklmnopqrstuvwxyz0123456789 abcdefghijklmnopqrstuvwxyz");
+            });
+        }
+        std::memset(buf, 0x5A, len); // all pages in one call
+        std::memset(ref, 0x5A, len);
+        same = std::memcmp(buf, ref, len) == 0;
+        ::operator delete(buf);
+    }
+    load(before); // the duel's memory as it was, the allocator's state included
+    drop(before);
+    forget(0);
+    munmap(ref, len);
+    return same;
+}
+
 bool Rewinder::start() {
     page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
     watched = heap::begin();
@@ -200,6 +270,11 @@ bool Rewinder::start() {
     if (sigaction(SIGSEGV, &sa, nullptr) != 0 || sigaction(SIGBUS, &sa, nullptr) != 0 || !heap::seal()) return refused();
     if (mprotect(watched, watched_size, PROT_READ) != 0) {
         if (mprotect(watched, watched_size, PROT_READ | PROT_WRITE) != 0) die("[ocgcore-bridge] rewind: mprotect failed\n");
+        return refused();
+    }
+    if (!self_test()) {
+        if (mprotect(watched, watched_size, PROT_READ | PROT_WRITE) != 0) die("[ocgcore-bridge] rewind: mprotect failed\n");
+        known_count = 0;
         return refused();
     }
     return true;

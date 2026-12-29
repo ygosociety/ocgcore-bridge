@@ -29,6 +29,10 @@ public:
     void load(SavedState* s);
     static SavedState* retain(SavedState* s);
     static void drop(SavedState* s);
+
+private:
+    // Memory writes of every kind into the watched pages, checked, then undone: start() refuses when they fail.
+    bool self_test();
 };
 
 } // namespace ocgbridge::server

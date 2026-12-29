@@ -10,6 +10,12 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
 - `OCGBRIDGE_REWIND=0` and `OCGBRIDGE_HEAP=0` in the environment turn off `rewind`, or the new
   memory allocator (and `rewind` with it).
 - Golden scenarios `rewind`, `rewindScripts` and `rewindRefused`.
+- A rewind process tests itself before its first reply: string-function writes of many sizes across
+  page borders into the watched memory, compared with plain memory, then undone. If that fails or
+  the process dies, the parent goes on with ordinary detached forks and says so on stderr (as when
+  the system refuses `rewind`). A fault reported on a page that is already writable opens the next
+  page when that one is still closed (a store that crosses a border) instead of ending the process
+  silently; a fault that stays unexplained now says its address.
 
 ### Changed
 - `ocgcore-bridge` keeps the duel, its Lua states and the session in one memory range with its own

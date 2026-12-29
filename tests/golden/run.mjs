@@ -417,6 +417,9 @@ const scenarios = {
       ['OCGBRIDGE_REWIND=0', { env: { OCGBRIDGE_REWIND: '0' } }, false, 0],
       ['OCGBRIDGE_HEAP=0', { env: { OCGBRIDGE_HEAP: '0' } }, false, 0],
       ['no room', { addressSpaceKb: linux ? 1600000 : 0 }, !linux, linux ? 1 : 0],
+      // The start-up self-test (Rewinder::self_test) fails, or the process dies in it: the parent falls back to ordinary forks and says so.
+      ['self-test fails', { env: { OCGBRIDGE_REWIND_SELFTEST: 'fail' } }, false, 1],
+      ['self-test dies', { env: { OCGBRIDGE_REWIND_SELFTEST: 'crash' } }, false, 1],
     ]) {
       const b = startBridge(null, options);
       await b.readyP;
