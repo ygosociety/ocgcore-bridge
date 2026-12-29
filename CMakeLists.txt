@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ocgcore-bridge VERSION 0.1.6 LANGUAGES CXX C)
+project(ocgcore-bridge VERSION 0.1.7 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,7 +34,11 @@ set(LUA_SRC     ${OCGCORE_SRC}/lua/src)
 file(GLOB LUA_C_SOURCES "${LUA_SRC}/*.c")
 list(FILTER LUA_C_SOURCES EXCLUDE REGEX "(lua|luac|ltests|onelua)\\.c$")
 set_source_files_properties(${LUA_C_SOURCES} PROPERTIES LANGUAGE CXX)
-add_library(ocgbridge_lua STATIC ${LUA_C_SOURCES})
+# Its allocations go through core/src/heap.cpp (malloc unless a server opens the duel's heap).
+add_library(ocgbridge_lua STATIC ${LUA_C_SOURCES} core/src/heap.cpp)
+set_source_files_properties(${LUA_SRC}/lauxlib.c PROPERTIES COMPILE_OPTIONS
+    "-include;${CMAKE_CURRENT_SOURCE_DIR}/core/src/lua_heap.h")
+target_include_directories(ocgbridge_lua PRIVATE core/include)
 target_include_directories(ocgbridge_lua PUBLIC ${LUA_SRC})
 target_compile_definitions(ocgbridge_lua PRIVATE LUA_COMPAT_5_3)
 target_compile_options(ocgbridge_lua PRIVATE
@@ -105,7 +109,7 @@ endif()
 # The server is a library too (server/server.h): a program of your own can
 # link ocgbridge_server, register extensions and run the same protocol.
 if(OCGBRIDGE_BUILD_SERVER)
-    add_library(ocgbridge_server STATIC server/server.cpp server/protocol.cpp)
+    add_library(ocgbridge_server STATIC server/server.cpp server/protocol.cpp server/rewind.cpp)
     target_include_directories(ocgbridge_server PUBLIC server)
     target_link_libraries(ocgbridge_server PUBLIC ocgbridge)
     add_executable(ocgcore-bridge server/main.cpp)

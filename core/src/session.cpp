@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "internal.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -50,6 +54,20 @@ void card_reader_cb(void* payload, uint32_t code, OCG_CardData* out) {
 }
 
 void card_reader_done_cb(void*, OCG_CardData*) {}
+
+// A whole file, read through the stack: read() must not write into the duel's
+// memory, whose pages may be read-only (server/rewind.h).
+bool read_file(const std::string& path, std::string& out) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    char chunk[16384];
+    for (;;) {
+        const ssize_t n = read(fd, chunk, sizeof chunk);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { close(fd); return n == 0; }
+        out.append(chunk, static_cast<size_t>(n));
+    }
+}
 
 int script_reader_cb(void* payload, OCG_Duel duel, const char* name) {
     return static_cast<Session*>(payload)->read_script(duel, name);
@@ -106,9 +124,8 @@ bool Session::load_script_file(void* duel, const std::string& file, const char* 
     for (auto& candidate : { file, file + ".lua" }) {
         for (const auto& sub : script_dirs_) {
             fs::path p = sub.empty() ? base / candidate : base / sub / candidate;
-            std::ifstream f(p, std::ios::binary);
-            if (!f.is_open()) continue;
-            std::string src((std::istreambuf_iterator<char>(f)), {});
+            std::string src;
+            if (!read_file(p.string(), src)) continue;
             OCG_LoadScript(static_cast<OCG_Duel>(duel), src.c_str(), static_cast<uint32_t>(src.size()), name);
             return true;
         }

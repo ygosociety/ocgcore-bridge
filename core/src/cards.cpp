@@ -2,11 +2,15 @@
 #include "ocgbridge/cards.h"
 
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <fstream>
 #include <unordered_map>
 
 #include <nlohmann/json.hpp>
+
+#include <sys/wait.h>
+#include <unistd.h>
 
 using json = nlohmann::json;
 
@@ -390,6 +394,103 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
     }
     std::fprintf(stderr, "[ocgcore-bridge] %s: %ld cards (%zu alternate artworks, %zu tokens from the supplement)\n",
                  path.c_str(), added, alt_arts, tokens);
+    return added;
+}
+
+namespace {
+
+template <class T> bool put(FILE* f, const std::vector<T>& v) {
+    const uint32_t n = static_cast<uint32_t>(v.size());
+    return fwrite(&n, sizeof n, 1, f) == 1 && fwrite(v.data(), sizeof(T), n, f) == n;
+}
+
+template <class T> bool take(FILE* f, std::vector<T>& v) {
+    uint32_t n = 0;
+    if (fread(&n, sizeof n, 1, f) != 1) return false;
+    v.resize(n);
+    return fread(v.data(), sizeof(T), n, f) == n;
+}
+
+// A card's numbers as they go through the pipe (its setcodes follow).
+std::vector<uint64_t> numbers(const CardEntry& e) {
+    return {e.code, e.type, static_cast<uint32_t>(e.attack), static_cast<uint32_t>(e.defense), e.level, e.race,
+            e.attribute, e.lscale, e.rscale, e.link_marker, e.alias, e.pack_scales};
+}
+
+CardEntry from_numbers(const std::vector<uint64_t>& v) {
+    const auto u = [&v](size_t i) { return static_cast<uint32_t>(v[i]); };
+    CardEntry e;
+    e.code = u(0); e.type = u(1); e.attack = static_cast<int32_t>(u(2)); e.defense = static_cast<int32_t>(u(3));
+    e.level = u(4); e.race = v[5]; e.attribute = u(6); e.lscale = u(7); e.rscale = u(8);
+    e.link_marker = u(9); e.alias = u(10); e.pack_scales = v[11] != 0;
+    return e;
+}
+
+} // namespace
+
+long CardDatabase::load_ygoprodeck_json_apart(const std::string& path, const JsonSourceOptions& opts, std::string* error) {
+    int fds[2];
+    if (pipe(fds) != 0) return load_ygoprodeck_json(path, opts, error);
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]); close(fds[1]);
+        return load_ygoprodeck_json(path, opts, error);
+    }
+    if (pid == 0) try {
+        close(fds[0]);
+        FILE* out = fdopen(fds[1], "w");
+        CardDatabase own;
+        std::string why;
+        const long n = own.load_ygoprodeck_json(path, opts, &why);
+        bool ok = out && put(out, std::vector<char>(why.begin(), why.end()));
+        const uint32_t cards = n < 0 ? UINT32_MAX : static_cast<uint32_t>(own.cards_.size());
+        ok = ok && fwrite(&cards, sizeof cards, 1, out) == 1;
+        for (const auto& [code, e] : own.cards_) ok = ok && put(out, numbers(e)) && put(out, e.setcodes);
+        for (const auto& [code, list] : own.art_codes_) ok = ok && put(out, std::vector<uint32_t>{code}) && put(out, list);
+        // The end: an empty list where a code would be.
+        ok = ok && put(out, std::vector<uint32_t>{}) && fclose(out) == 0;
+        _exit(ok ? 0 : 1);
+    } catch (...) {
+        _exit(1); // never back to the caller: this process reads the list itself and fails as it would
+    }
+    close(fds[1]);
+    FILE* in = fdopen(fds[0], "r");
+    std::vector<char> why;
+    uint32_t count = 0;
+    bool ok = in && take(in, why) && fread(&count, sizeof count, 1, in) == 1;
+    const bool failed = ok && count == UINT32_MAX;
+    std::vector<CardEntry> cards;
+    std::vector<std::pair<uint32_t, std::vector<uint32_t>>> arts;
+    if (ok && !failed) {
+        cards.reserve(count);
+        std::vector<uint64_t> v;
+        for (uint32_t i = 0; ok && i < count; ++i) {
+            ok = take(in, v) && v.size() == 12;
+            if (!ok) break;
+            cards.push_back(from_numbers(v));
+            ok = take(in, cards.back().setcodes);
+        }
+        std::vector<uint32_t> code;
+        while (ok && (ok = take(in, code)) && !code.empty()) {
+            arts.emplace_back(code[0], std::vector<uint32_t>{});
+            ok = take(in, arts.back().second);
+        }
+    }
+    if (in) fclose(in); else close(fds[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (!ok) return load_ygoprodeck_json(path, opts, error);
+    if (failed) {
+        if (error) *error = std::string(why.begin(), why.end());
+        return -1;
+    }
+    long added = 0;
+    for (auto& e : cards)
+        if (cards_.emplace(e.code, std::move(e)).second) added++;
+    for (auto& [code, list] : arts) {
+        auto& dst = art_codes_[code];
+        dst.insert(dst.end(), list.begin(), list.end());
+    }
     return added;
 }
 

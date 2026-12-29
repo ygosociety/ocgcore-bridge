@@ -1,0 +1,21 @@
+--Golden rewindScripts: Scapegoat makes one token, as strong as the token's own script says.
+local s,id=GetID()
+function s.initial_effect(c)
+	local e1=Effect.CreateEffect(c)
+	e1:SetCategory(CATEGORY_SPECIAL_SUMMON+CATEGORY_TOKEN)
+	e1:SetType(EFFECT_TYPE_ACTIVATE)
+	e1:SetCode(EVENT_FREE_CHAIN)
+	e1:SetOperation(s.activate)
+	c:RegisterEffect(e1)
+end
+function s.activate(e,tp)
+	local token=Duel.CreateToken(tp,id+1)
+	Duel.SpecialSummonStep(token,0,tp,tp,false,false,POS_FACEUP_ATTACK)
+	local e1=Effect.CreateEffect(e:GetHandler())
+	e1:SetType(EFFECT_TYPE_SINGLE)
+	e1:SetCode(EFFECT_SET_BASE_ATTACK)
+	e1:SetValue(token.strength and token.strength() or 1)
+	e1:SetReset(RESET_EVENT|RESETS_STANDARD)
+	token:RegisterEffect(e1,true)
+	Duel.SpecialSummonComplete()
+end

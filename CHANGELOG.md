@@ -2,6 +2,28 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## 0.1.7
+
+### Added
+- `fork { detach: true, rewind: true }`: the detached forks of this fork are saved states of one
+  process instead of processes, for searches with many short lines. The replies are the same.
+- `OCGBRIDGE_REWIND=0` and `OCGBRIDGE_HEAP=0` in the environment turn off `rewind`, or the new
+  memory allocator (and `rewind` with it).
+- Golden scenarios `rewind`, `rewindScripts` and `rewindRefused`.
+- A rewind process tests itself before its first reply: string-function writes of many sizes across
+  page borders into the watched memory, compared with plain memory, then undone. If that fails or
+  the process dies, the parent goes on with ordinary detached forks and says so on stderr (as when
+  the system refuses `rewind`). A fault reported on a page that is already writable opens the next
+  page when that one is still closed (a store that crosses a border) instead of ending the process
+  silently; a fault that stays unexplained now says its address.
+
+### Changed
+- `ocgcore-bridge` keeps the duel, its Lua states and the session in one memory range with its own
+  allocator (`ocgbridge/heap.h`). Programs that link `libocgbridge` alone keep the system's.
+- `--cards-json`: the list is parsed in a short-lived process, so the parser's memory is not kept
+  (39 MB to 5 MB at rest with a list of 14,000 cards) nor copied into forks.
+  C++: `CardDatabase::load_ygoprodeck_json_apart`.
+
 ## 0.1.6
 
 ### Fixed

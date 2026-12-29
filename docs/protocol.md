@@ -20,6 +20,10 @@ ocgcore-bridge [--scripts DIR] [--script-dirs SUB,SUB...] [--cdb FILE]...
   with `--setcodes` (a setcodes supplement, `data/setcodes.json`) and `--archetypes` (the scripts'
   `archetype_setcode_constants.lua`, default: the one in `--scripts`).
 
+Two switches in the environment change how it works inside, never a reply: `OCGBRIDGE_REWIND=0`
+makes `rewind` ignored (see `fork`), and `OCGBRIDGE_HEAP=0` keeps the system's memory allocator,
+which leaves `rewind` out too.
+
 All of these can also be given over the protocol (`loadCards`, `init.scripts`, `init.scriptDirs`).
 Nothing else is read from the file system: every path comes from the command line or a request.
 
@@ -505,6 +509,26 @@ forks are reaped by the system; they end with the bridge process like any fork. 
 is passed to the bridge process with the reply, so detached forks need a Unix-like system, like
 forks.) Without a `session`, `detach` makes an ordinary fork. (Between bridge processes, the
 receiver of a passed socket confirms it with a `{"type":"received"}` line, which has no reply.)
+
+`rewind: true`, with `detach` and without a `session`, makes a fork whose own detached forks are
+saved states of its one process instead of processes:
+
+```json
+{"id":19,"type":"fork","detach":true,"rewind":true}
+{"id":19,"ok":true,"result":{"detached":true,"session":"3"}}
+{"id":20,"type":"fork","session":"3","detach":true}
+{"id":20,"ok":true,"result":{"detached":true,"session":"4"}}
+```
+
+They are used like any detached fork and give the same replies. Making one and going back to
+another costs a copy of the memory pages that differ, not a process: for a search with many short
+lines. They share a process, so they run one at a time, and all of them end if it does. Forks of
+such a fork must be detached and take no options, and none of them takes `init` or `loadCards`
+(`fork` error otherwise). `exit` with a `session` ends that session only.
+
+`rewind` is ignored, and the fork is an ordinary detached fork, when the system can't do it, when it
+is turned off (`OCGBRIDGE_REWIND=0`), and from the first process on that could not start this way
+(the system refused the memory, or the duel outgrew its 1 GB range); a line on stderr says so then.
 
 ### `batch`
 

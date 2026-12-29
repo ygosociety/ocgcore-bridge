@@ -48,8 +48,12 @@ const decks = {
 };
 
 // ── a minimal protocol client (no dependencies) ──
-function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB] } = {}) {
-  const proc = spawn(bin, ['--scripts', SCRIPTS, ...data], { stdio: ['pipe', 'pipe', 'ignore'] });
+function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB], env = {}, addressSpaceKb } = {}) {
+  const command = [bin, '--scripts', SCRIPTS, ...data];
+  if (addressSpaceKb) command.unshift('sh', '-c', `ulimit -v ${addressSpaceKb}; exec "$@"`, 'sh');
+  const proc = spawn(command[0], command.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  const log = [];
+  createInterface({ input: proc.stderr }).on('line', (line) => log.push(line));
   const waiting = new Map();
   let nextId = 1;
   let ready;
@@ -73,7 +77,7 @@ function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB] } = {}) 
     waiting.set(id, { resolve, reject });
     proc.stdin.write(JSON.stringify({ ...fields, id, type, ...(session ? { session } : {}) }) + '\n');
   });
-  return { readyP, call, close: () => { proc.stdin.end(); } };
+  return { readyP, call, log, close: () => { proc.stdin.end(); } };
 }
 
 // mulberry32: a small seeded PRNG for the scripted players.
@@ -314,6 +318,127 @@ const scenarios = {
     const alive = () => pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } }).length;
     for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
     out.push({ processes: pids.length, distinct: new Set(pids).size, leftAfterExit: alive() });
+  },
+
+  // rewind: the forks of a fork made with it are states of one process. Each
+  // plays like a fork in a process of its own, more often than it takes for
+  // quiet pages to be watched again, and also when two take turns.
+  async rewind(out) {
+    const b = startBridge();
+    await b.readyP;
+    await b.call('init', { seed: 3, players: [{ main: decks.classic.main, extra: decks.classic.extra }, { main: decks.spellcasters.main, extra: decks.spellcasters.extra }] });
+    const fork = async (from, fields = {}) => (await b.call('fork', fields, from)).session;
+    const run = async (session, seed, maxSteps = 30) => { const lines = []; await play(b, lines, { seed, maxSteps, maxTurn: 6, session }); return JSON.stringify(lines); };
+    const snap = async (s) => JSON.stringify((await b.call('snapshot', {}, s)).players);
+    const pid = async (s) => (await b.call('hello', {}, s)).pid;
+    const root = await fork(undefined, { detach: true, rewind: true });
+    const plain = await fork();
+    out.push({ sameStart: (await run(root, 11, 20)) === (await run(plain, 11, 20)) });
+    const start = await snap(root);
+    let same = 0;
+    for (let seed = 1; seed <= 50; seed++) {
+      const r = await fork(root, { detach: true });
+      const p = await fork(plain);
+      if ((await run(r, seed)) === (await run(p, seed)) && (await snap(r)) === (await snap(p))) same++;
+      await b.call('destroy', {}, r);
+      await b.call('destroy', {}, p);
+    }
+    out.push({ lines: 50, same, rootMoved: (await snap(root)) !== start });
+    const [x, y, px, py] = [await fork(root, { detach: true }), await fork(root, { detach: true }), await fork(plain), await fork(plain)];
+    let turns = 0;
+    for (let i = 0; i < 6; i++) if ((await run(x, 30 + i, 3)) === (await run(px, 30 + i, 3)) && (await run(y, 60 + i, 3)) === (await run(py, 60 + i, 3))) turns++;
+    const z = await fork(x, { detach: true });
+    await b.call('destroy', {}, x);
+    await b.call('destroy', {}, root);
+    out.push({ takingTurns: turns, copyOutlivesItsSource: (await snap(z)) === (await snap(px)) && (await run(z, 7)) === (await run(px, 7)) });
+    let refused;
+    try { await b.call('fork', {}, y); } catch (e) { refused = e.code; }
+    let again;
+    try { await b.call('init', { players: [] }, y); } catch (e) { again = e.code; }
+    const pids = [await pid(), await pid(y), await pid(z)];
+    const w = await fork(y, { detach: true });
+    await b.call('exit', {}, w);
+    out.push({ exitEndsOne: (await snap(y)) === (await snap(py)) });
+    out.push({ plainForkOfOne: refused, initInOne: again, oneProcess: pids[1] === pids[2] && pids[0] !== pids[1] });
+    // Its process gone: every session of it is, also for a fork, which asks the process nothing.
+    process.kill(pids[1], 'SIGKILL');
+    const code = async (type, s) => { try { await b.call(type, type === 'fork' ? { detach: true } : {}, s); return 'ok'; } catch (e) { return e.code; } };
+    out.push({ killed: [await code('state', y), await code('fork', z), await code('state', z)], duel: await code('state') });
+    b.close();
+    const alive = () => pids.filter((id) => { try { process.kill(id, 0); return true; } catch { return false; } }).length;
+    for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+    out.push({ leftAfterExit: alive() });
+  },
+
+  // Lines of a rewind fork that load a card's script for the first time (read() into
+  // memory that is watched), and one that takes far more memory than the others.
+  async rewindScripts(out) {
+    const b = startBridge();
+    await b.readyP;
+    await b.call('init', {
+      scriptDirs: [path.join(here, '../fixtures/scripts'), '', 'official'],
+      players: [
+        { startingHand: 0, board: [{ code: 73915051, loc: 2, seq: 0, pos: 10 }, { code: 55144522, loc: 2, seq: 1, pos: 10 }], main: Array(5).fill(5053103) },
+        { startingHand: 0, main: Array(5).fill(5053103) },
+      ],
+    });
+    const roots = [(await b.call('fork', { detach: true, rewind: true })).session, (await b.call('fork')).session];
+    const line = async (root, code) => {
+      const session = (await b.call('fork', { detach: true }, root)).session;
+      let st = (await b.call('state', {}, session)).state;
+      let used = false;
+      for (let i = 0; i < 20 && !(used && st.pending.kind === 'idle'); i++) {
+        const p = st.pending;
+        const answer = p.kind === 'idle' ? { action: 'activate', index: p.activatable.findIndex((a) => a.code === code) } : p.kind === 'chain' ? { index: -1 } : null;
+        used ||= p.kind === 'idle';
+        st = (answer ? await b.call('respond', { answer }, session) : await b.call('advance', { answerFirst: true }, session)).state;
+      }
+      const [me] = (await b.call('snapshot', {}, session)).players;
+      const seq = me.mzone.findIndex(Boolean);
+      const atk = seq < 0 ? null : (await b.call('query', { name: 'fieldCard', args: { ctrl: 0, loc: 4, seq } }, session)).value.atk;
+      await b.call('destroy', {}, session);
+      return { lp: me.lp, atk };
+    };
+    for (const code of [73915051, 73915051, 55144522, 73915051]) out.push({ code, rewind: await line(roots[0], code), process: await line(roots[1], code) });
+    // The memory of that line is given back (looked at on Linux only).
+    let mb = 0;
+    if (process.platform === 'linux') mb = fs.readFileSync(`/proc/${(await b.call('hello', {}, roots[0])).pid}/statm`, 'utf8').split(' ')[1] * 4096 / 1048576;
+    if (mb >= 150) console.log(`rewindScripts: ${Math.round(mb)} MB left`);
+    out.push({ givenBack: mb < 150 });
+    b.close();
+  },
+
+  // No rewind: turned off, or refused by the system (too little address space; Linux only,
+  // macOS has no such limit). The fork and those made of it are ordinary detached forks.
+  async rewindRefused(out) {
+    const linux = process.platform === 'linux';
+    for (const [why, options, one, says] of [
+      ['on', {}, true, 0],
+      ['OCGBRIDGE_REWIND=0', { env: { OCGBRIDGE_REWIND: '0' } }, false, 0],
+      ['OCGBRIDGE_HEAP=0', { env: { OCGBRIDGE_HEAP: '0' } }, false, 0],
+      ['no room', { addressSpaceKb: linux ? 1600000 : 0 }, !linux, linux ? 1 : 0],
+      // The start-up self-test (Rewinder::self_test) fails, or the process dies in it: the parent falls back to ordinary forks and says so.
+      ['self-test fails', { env: { OCGBRIDGE_REWIND_SELFTEST: 'fail' } }, false, 1],
+      ['self-test dies', { env: { OCGBRIDGE_REWIND_SELFTEST: 'crash' } }, false, 1],
+    ]) {
+      const b = startBridge(null, options);
+      await b.readyP;
+      await b.call('init', { seed: 3, players: [{ main: decks.classic.main, extra: decks.classic.extra }, { main: decks.spellcasters.main, extra: decks.spellcasters.extra }] });
+      const made = [];
+      const replies = [];
+      for (const from of [undefined, undefined, 0, 2]) {
+        const r = await b.call('fork', { detach: true, rewind: true }, made[from]);
+        replies.push(r);
+        made.push(r.session);
+      }
+      const lines = [];
+      for (const session of made) { await play(b, lines, { seed: 5, maxSteps: 10, session }); lines.push({ session }); }
+      const pids = [];
+      for (const session of made) pids.push((await b.call('hello', {}, session)).pid);
+      const said = b.log.filter((l) => l.includes('rewind could not start')).length;
+      out.push({ why, asExpected: (pids[0] === pids[2] && pids[2] === pids[3]) === one && said === says, replies, last: lines.at(-2) });
+      b.close();
+    }
   },
 
   async ask(out) {
