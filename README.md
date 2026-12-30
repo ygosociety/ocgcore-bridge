@@ -35,7 +35,8 @@ cmake --build build -j
 ./build/ocgcore-bridge --version
 ```
 
-ygopro-core and nlohmann/json are fetched at pinned commits. On Debian / Ubuntu:
+ygopro-core and nlohmann/json are fetched at pinned commits. ygopro-core is built with the fixes in
+`patches/ygopro-core` (`-DOCGBRIDGE_PATCH_CORE=OFF`: as it is). On Debian / Ubuntu:
 `apt install cmake g++ git libsqlite3-dev`. On macOS, SQLite comes with the system.
 
 ## Card data

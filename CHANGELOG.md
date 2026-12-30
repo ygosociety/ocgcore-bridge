@@ -19,6 +19,17 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
 - Query `declarable { codes }`: which of these codes the pending `announceCard` prompt takes.
 - C++: `ResponderConfig::defaults_version`, `Session::encode`, `Session::declarable`.
 - Golden scenarios `declareName`, `declarable` and `defaultOrder`.
+- CMake option `OCGBRIDGE_PATCH_CORE` (on): builds ygopro-core with the fixes in `patches/ygopro-core`,
+  also when it comes from a folder of your own. The source itself is not changed. A fix that does not
+  fit it stops the configure.
+- Golden scenarios `lentEffects` and `lentEffectsDuel`.
+
+### Fixed
+- A duel could end, and the bridge with it, when effects given until the End Phase ran out: after an
+  extra Pendulum Summon from Solfachord Happiness, Zefraath, Soul Pendulum, Extra Pendulum, Moissa
+  Knight, the Comet General or D/D/D Sky King Zeus Ragnarok, now and then. The same
+  at the end of a chain, when a card is turned face-down or gets another card's effects, and when an
+  activation or a summon is negated; no official card is known to get there.
 
 ## 0.1.8
 

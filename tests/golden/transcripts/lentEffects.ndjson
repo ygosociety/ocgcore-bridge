@@ -1,0 +1,5 @@
+{"name":"endPhase","plays":12,"ended":0,"last":{"turn":2,"prompt":"idle","told":[],"field":[[[85087012,1]],[]],"grave":[[55144522],[]]}}
+{"name":"chainEnd","plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[],"field":[[[85087012,1]],[]],"grave":[[55144522],[]]}}
+{"name":"faceDown","plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[24],"field":[[[85087012,8]],[]],"grave":[[55144522,55144522],[]]}}
+{"name":"replaced","plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[24],"field":[[[85087012,1]],[]],"grave":[[55144522,55144522],[]]}}
+{"name":"negated","plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[],"field":[[[85087012,1]],[]],"grave":[[55144522],[5053103,77414722]]}}

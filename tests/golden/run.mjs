@@ -57,6 +57,14 @@ function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB], env = {
   createInterface({ input: proc.stderr }).on('line', (line) => log.push(line));
   const waiting = new Map();
   let nextId = 1;
+  // A bridge that ends by itself: whoever waits for a reply hears it.
+  let died = null;
+  proc.on('exit', (code, signal) => {
+    died = Object.assign(new Error(`the bridge ended (${signal ?? `code ${code}`})`), { code: 'died' });
+    for (const w of waiting.values()) w.reject(died);
+    waiting.clear();
+  });
+  proc.stdin.on('error', () => {});
   let ready;
   const readyP = new Promise((r) => { ready = r; });
   createInterface({ input: proc.stdout }).on('line', (line) => {
@@ -74,6 +82,7 @@ function startBridge(onAsk, { onEvent, bin = BIN, data = ['--cdb', CDB], env = {
     msg.ok ? w.resolve(msg.result) : w.reject(Object.assign(new Error(msg.error.message), { code: msg.error.code }));
   });
   const call = (type, fields = {}, session) => new Promise((resolve, reject) => {
+    if (died) return reject(died);
     const id = nextId++;
     waiting.set(id, { resolve, reject });
     proc.stdin.write(JSON.stringify({ ...fields, id, type, ...(session ? { session } : {}) }) + '\n');
@@ -1845,6 +1854,79 @@ scenarios.defaultOrder = async (out) => {
     out.push({ version: defaultsVersion, tributes: seen(tributes) });
   }
   b.close();
+};
+
+// Effects lent to cards end with the one that lends them (patches/ygopro-core). An engine that then
+// reads the freed entries mostly goes on by luck, so freed memory is overwritten here (by the C library
+// of macOS and of glibc, hence without the duel's own heap): it ends at once.
+const freedOverwritten = { OCGBRIDGE_HEAP: '0', MallocScribble: '1', MALLOC_PERTURB_: '85' };
+// `play` again and again, each time with a new bridge; how often it ended by itself.
+const plays = async (n, onEvent, play) => {
+  const seen = { plays: n, ended: 0 };
+  for (let i = 0; i < n; i++) {
+    const b = startBridge(null, { env: freedOverwritten, onEvent });
+    try {
+      await b.readyP;
+      seen.last = await play(b);
+    } catch (err) {
+      if (err.code !== 'died') throw err;
+      seen.ended++;
+    }
+    b.close();
+  }
+  return seen;
+};
+
+// The spell of scripts-lend lends an effect to a whole Deck or many to one monster, by its player's LP,
+// and all of them end: in the End Phase, at the end of the chain, when the monster that lends them is
+// turned face-down or gets another card's effects, and when the activation that paid with them is negated.
+scenarios.lentEffects = async (out) => {
+  const scriptDirs = [path.join(here, '../fixtures/scripts-lend'), '', 'official'];
+  const side = { startingHand: 0, main: [...ten, ...ten, ...ten, ...ten] };
+  for (const [i, name] of ['endPhase', 'chainEnd', 'faceDown', 'replaced', 'negated'].entries()) {
+    let told;
+    out.push({ name, ...(await plays(12, (e) => { if (e.hintType === 9) told.push(Number(e.data)); }, async (b) => {
+      told = [];
+      const until = async (st, done) => {
+        for (let n = 0; n < 20 && !done(st); n++) {
+          const p = st.pending;
+          st = (await (p.kind === 'chain' ? b.call('respond', { answer: { index: p.activatable.length ? 0 : -1 } }) : b.call('advance', { answerFirst: true }))).state;
+        }
+        return st;
+      };
+      let st = (await b.call('init', { seed: 7, scriptDirs, events: { subscribe: ['hint'] }, players: [
+        { ...side, lp: 1000 * (i + 1), board: [...hand([55144522, 55144522]), { code: 85087012, loc: 4, seq: 0, pos: 1 }] },
+        // Magic Jammer, and a card to discard for it.
+        { ...side, board: name === 'negated' ? [{ code: 77414722, loc: 8, seq: 0, pos: 10 }, ...hand([5053103])] : [] },
+      ] })).state;
+      for (let k = 0; k < (name === 'faceDown' || name === 'replaced' ? 2 : 1); k++) {
+        st = await until((await b.call('respond', { answer: { action: 'activate', index: 0 } })).state, (s) => s.pending.kind === 'idle');
+      }
+      if (name === 'endPhase') st = await until((await b.call('respond', { answer: { action: 'end' } })).state, (s) => s.turn === 2 && s.pending.kind === 'idle');
+      const snap = (await b.call('snapshot')).players;
+      return { turn: st.turn, prompt: st.pending.kind, told, field: snap.map((p) => [...p.mzone, ...p.szone].filter(Boolean).map((c) => [c.code, c.position ?? c.pos])), grave: snap.map((p) => p.grave.map((c) => c.code)) };
+    })) });
+  }
+};
+
+// A duel as it was played: Solfachord Happiness gave an extra Pendulum Summon until the End Phase. The
+// last turn is played twice, in a fork and in the duel itself; ten such duels in each bridge.
+scenarios.lentEffectsDuel = async (out) => {
+  const lines = fs.readFileSync(path.join(here, '../fixtures/lent-effects.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  let forks = 0;
+  const duel = async (b) => {
+    const send = async ({ type, session, ...fields }, inFork) => b.call(type, fields, inFork);
+    let fork;
+    for (const line of lines) if (!line.session) { const r = await send(line); if (line.type === 'fork') fork = r.session; }
+    const turn = lines.filter((line) => line.session);
+    // A fork that ended by itself leaves the duel there, without its session.
+    await (async () => { for (const line of turn) await send(line, fork); })().catch((err) => { if (err.code !== 'no_session') throw err; forks++; });
+    let st;
+    for (const line of turn) st = (await send(line)).state;
+    return { turn: st.turn, phase: st.phase, prompt: st.pending.kind };
+  };
+  const seen = await plays(12, undefined, async (b) => { let last; for (let i = 0; i < 10; i++) last = await duel(b); return last; });
+  out.push({ requests: lines.length, duelsEach: 10, ...seen, forksEnded: forks });
 };
 
 

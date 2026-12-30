@@ -1,0 +1,121 @@
+Effects lent to cards (EFFECT_TYPE_GRANT) end with the one that lends them, and leave the same lists.
+Five loops that end effects kept their place in such a list by an iterator to the next entry, which
+could be one of those: read after it was freed. They go through a copy now and skip what is gone.
+
+An effect that ended is deleted at the start of the next turn (Processors::Turn), never inside these
+loops, so no new effect can have the address of one in the copy. An effect added meanwhile waits for
+the next time.
+
+--- a/card.cpp
++++ b/card.cpp
+@@ -1935,12 +1935,17 @@
+ 		return -1;
+ 	if(is_status(STATUS_EFFECT_REPLACED))
+ 		set_status(STATUS_EFFECT_REPLACED, FALSE);
+-	for(auto i = indexer.begin(); i != indexer.end();) {
+-		auto rm = i++;
+-		effect* peffect = rm->first;
+-		auto it = rm->second;
++	// a copy, for the reason in field::remove_oath_effect()
++	std::vector<effect*> peffects;
++	peffects.reserve(indexer.size());
++	for(const auto& i : indexer)
++		peffects.push_back(i.first);
++	for(auto* peffect : peffects) {
++		auto i = indexer.find(peffect);
++		if(i == indexer.end())
++			continue;
+ 		if (peffect->is_flag(EFFECT_FLAG_INITIAL | EFFECT_FLAG_COPY_INHERIT))
+-			remove_effect(peffect, it);
++			remove_effect(peffect, i->second);
+ 	}
+ 	uint32_t cr = pduel->game_field->core.copy_reset;
+ 	uint8_t crc = pduel->game_field->core.copy_reset_count;
+@@ -2055,12 +2060,17 @@
+ 			}
+ 		}
+ 	}
+-	for (auto i = indexer.begin(); i != indexer.end();) {
+-		auto rm = i++;
+-		effect* peffect = rm->first;
+-		auto it = rm->second;
++	// a copy, for the reason in field::remove_oath_effect()
++	std::vector<effect*> peffects;
++	peffects.reserve(indexer.size());
++	for(const auto& i : indexer)
++		peffects.push_back(i.first);
++	for(auto* peffect : peffects) {
++		auto i = indexer.find(peffect);
++		if(i == indexer.end())
++			continue;
+ 		if (peffect->reset(id, reset_type))
+-			remove_effect(peffect, it);
++			remove_effect(peffect, i->second);
+ 	}
+ }
+ void card::reset_effect_count() {
+--- a/field.cpp
++++ b/field.cpp
+@@ -1408,10 +1408,14 @@
+ 	}
+ }
+ void field::remove_oath_effect(effect* reason_effect) {
+-	for(auto oeit = effects.oath.begin(); oeit != effects.oath.end();) {
+-		auto rm = oeit++;
+-		if(rm->second == reason_effect) {
+-			effect* peffect = rm->first;
++	// removing an effect that grants others removes those from the list too: go through a copy, skip what is gone
++	std::vector<effect*> oaths;
++	oaths.reserve(effects.oath.size());
++	for(const auto& oeit : effects.oath)
++		oaths.push_back(oeit.first);
++	for(auto* peffect : oaths) {
++		auto rm = effects.oath.find(peffect);
++		if(rm != effects.oath.end() && rm->second == reason_effect) {
+ 			effects.oath.erase(rm);
+ 			if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY))
+ 				remove_effect(peffect);
+@@ -1426,13 +1430,16 @@
+ 			oeit.second = nullptr;
+ }
+ void field::reset_phase(uint32_t phase) {
+-	for(auto eit = effects.pheff.begin(); eit != effects.pheff.end();) {
+-		auto rm = eit++;
+-		if((*rm)->reset(phase, RESET_PHASE)) {
+-			if((*rm)->is_flag(EFFECT_FLAG_FIELD_ONLY))
+-				remove_effect((*rm));
++	// a copy, for the reason in remove_oath_effect()
++	const std::vector<effect*> peffects(effects.pheff.begin(), effects.pheff.end());
++	for(auto* peffect : peffects) {
++		if(effects.pheff.find(peffect) == effects.pheff.end())
++			continue;
++		if(peffect->reset(phase, RESET_PHASE)) {
++			if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY))
++				remove_effect(peffect);
+ 			else
+-				(*rm)->handler->remove_effect((*rm));
++				peffect->handler->remove_effect(peffect);
+ 		}
+ 	}
+ }
+@@ -1441,12 +1448,15 @@
+ 		pduel->lua->release_function_handle(pduel->lua->lua_state, ch_lim_p.function);
+ 	core.chain_limit_p.clear();
+ 	core.effect_count_code_chain.clear();
+-	for(auto eit = effects.cheff.begin(); eit != effects.cheff.end();) {
+-		auto rm = eit++;
+-		if((*rm)->is_flag(EFFECT_FLAG_FIELD_ONLY))
+-			remove_effect((*rm));
++	// a copy, for the reason in remove_oath_effect()
++	const std::vector<effect*> peffects(effects.cheff.begin(), effects.cheff.end());
++	for(auto* peffect : peffects) {
++		if(effects.cheff.find(peffect) == effects.cheff.end())
++			continue;
++		if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY))
++			remove_effect(peffect);
+ 		else
+-			(*rm)->handler->remove_effect((*rm));
++			peffect->handler->remove_effect(peffect);
+ 	}
+ }
+ processor::effect_count_map& field::get_count_map(uint8_t flag) {

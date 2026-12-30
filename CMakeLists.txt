@@ -26,6 +26,18 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(ocgcore)
 
 set(OCGCORE_SRC ${ocgcore_SOURCE_DIR})
+
+# Two of its files are compiled from patched copies in the build folder (patches/ygopro-core); the
+# source itself is not changed, a local checkout neither.
+option(OCGBRIDGE_PATCH_CORE "Build ygopro-core with the fixes in patches/ygopro-core" ON)
+if(OCGBRIDGE_PATCH_CORE)
+    include(patches/ygopro-core/apply.cmake)
+    ocgbridge_patch_core(${OCGCORE_SRC} OCGCORE_PATCHED)
+else()
+    set(OCGCORE_PATCHED ${OCGCORE_SRC})
+    message(WARNING "ygopro-core is built WITHOUT the fixes in patches/ygopro-core (OCGBRIDGE_PATCH_CORE is off)")
+endif()
+
 set(LUA_SRC     ${OCGCORE_SRC}/lua/src)
 
 # Lua (bundled with ygopro-core), compiled as C++: ygopro-core includes the Lua
@@ -47,10 +59,10 @@ target_compile_options(ocgbridge_lua PRIVATE
 set_target_properties(ocgbridge_lua PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(ocgbridge_ygopro_core STATIC
-    ${OCGCORE_SRC}/card.cpp
+    ${OCGCORE_PATCHED}/card.cpp
     ${OCGCORE_SRC}/duel.cpp
     ${OCGCORE_SRC}/effect.cpp
-    ${OCGCORE_SRC}/field.cpp
+    ${OCGCORE_PATCHED}/field.cpp
     ${OCGCORE_SRC}/interpreter.cpp
     ${OCGCORE_SRC}/libcard.cpp
     ${OCGCORE_SRC}/libdebug.cpp
