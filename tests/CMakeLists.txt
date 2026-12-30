@@ -12,6 +12,8 @@ if(NODE_EXECUTABLE AND OCGBRIDGE_BUILD_SERVER)
     if(TARGET ocgcore-bridge-extended)
         set(OCGBRIDGE_GOLDEN_EXTRA --extended-bin $<TARGET_FILE:ocgcore-bridge-extended>)
     endif()
+    add_test(NAME server COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/server_test.mjs $<TARGET_FILE:ocgcore-bridge>)
+    set_tests_properties(server PROPERTIES TIMEOUT 60)
     add_test(NAME golden COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/golden/run.mjs
              --bin $<TARGET_FILE:ocgcore-bridge> --scripts ${OCGBRIDGE_TEST_SCRIPTS} --cdb ${OCGBRIDGE_TEST_CDB}
              ${OCGBRIDGE_GOLDEN_EXTRA})

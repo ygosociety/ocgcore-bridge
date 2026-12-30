@@ -150,6 +150,8 @@ export class Bridge extends Duel {
   private closed = false;
   private readyPromise: Promise<{ protocol: number; version: string }>;
   private readonly timeoutMs: number;
+  /** Set when card data given to `start` could not be read; `loadCards` can still add some. */
+  cardsError?: BridgeError;
 
   private constructor(private readonly opts: BridgeOptions) {
     super(undefined as unknown as Bridge);
@@ -177,7 +179,11 @@ export class Bridge extends Duel {
     createInterface({ input: this.proc.stdout! }).on('line', (line) => {
       let msg: any;
       try { msg = JSON.parse(line); } catch { return; }
-      if (msg.type === 'ready') { onReady({ protocol: msg.protocol, version: msg.version }); return; }
+      if (msg.type === 'ready') {
+        if (msg.error) this.cardsError = new BridgeError(msg.error.code, msg.error.message);
+        onReady({ protocol: msg.protocol, version: msg.version });
+        return;
+      }
       if (msg.type === 'ask') { void this.answerAsk(msg); return; }
       if (msg.type === 'event') {
         try { this.opts.onEvent?.(msg.event, msg.session); } catch { /* a throwing handler does not stop the client */ }

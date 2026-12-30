@@ -516,6 +516,16 @@ TEST(cards_cdb) {
     CHECK(both.find(600) != nullptr);
 }
 
+TEST(cards_cdb_damaged) {
+    // One page in the middle of its cards is blank: an error, not the cards before it.
+    if (!CardDatabase::cdb_supported()) return;
+    CardDatabase db;
+    std::string err;
+    CHECK_EQ(db.load_cdb(fixture("damaged.cdb"), &err), -1L);
+    CHECK(err.find("damaged.cdb") != std::string::npos);
+    CHECK_EQ(db.size(), size_t(0));
+}
+
 TEST(message_names) {
     CHECK_EQ(std::string(message_name(MSG_MOVE)), std::string("move"));
     CHECK_EQ(std::string(message_name(MSG_NEW_TURN)), std::string("newTurn"));

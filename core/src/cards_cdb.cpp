@@ -38,8 +38,10 @@ long CardDatabase::load_cdb(const std::string& path, std::string* error) {
         sqlite3_close(db);
         return -1;
     }
-    long added = 0;
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    // Added once all of them are read: a file with an error in the middle adds nothing.
+    std::vector<CardEntry> read;
+    int step;
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
         CardEntry e;
         e.code = static_cast<uint32_t>(sqlite3_column_int64(st, 0));
         if (!e.code) continue;
@@ -65,9 +67,17 @@ long CardDatabase::load_cdb(const std::string& path, std::string* error) {
             e.link_marker = static_cast<uint32_t>(e.defense);
             e.defense = 0;
         }
-        if (cards_.emplace(e.code, std::move(e)).second) added++;
+        read.push_back(std::move(e));
+    }
+    if (step != SQLITE_DONE) {
+        if (error) *error = "cannot read " + path + ": " + sqlite3_errmsg(db);
+        sqlite3_finalize(st);
+        sqlite3_close(db);
+        return -1;
     }
     sqlite3_finalize(st);
+    long added = 0;
+    for (auto& e : read) if (cards_.emplace(e.code, std::move(e)).second) added++;
     sqlite3_close(db);
     std::fprintf(stderr, "[ocgcore-bridge] %s: %ld cards\n", path.c_str(), added);
     return added;

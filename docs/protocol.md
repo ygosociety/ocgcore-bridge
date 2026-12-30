@@ -38,7 +38,7 @@ one `LOCATION_*` bit, zone or pile index). 64-bit values that do not fit a JavaS
 
 | Message | When |
 |---|---|
-| `{ "type": "ready", "protocol": 1, "version": "0.1.3" }` | once, at start (after the command line's card data is loaded) |
+| `{ "type": "ready", "protocol": 1, "version": "0.1.3" }` | once, at start (after the command line's card data is loaded); with `"error": { "code", "message" }` when some of it could not be read (`loadCards` can still add data) |
 | `{ "id": ..., "ok": true, "result": { ... } }` | the reply to a request |
 | `{ "id": ..., "ok": false, "error": { "code": "...", "message": "..." } }` | a rejected request |
 | `{ "type": "ask", "ask": 1, "prompt": { ... }, "context": { ... } }` | the ask hook (see `init.responder.ask`) |
