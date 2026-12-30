@@ -1,8 +1,8 @@
-{"defaultsVersion":1,"amazonessCall":[]}
+{"defaultsVersion":1,"aliases":{"30933452":100460029,"83764718":83764719,"83764719":83764718,"101403074":null},"amazonessCall":[]}
 {"name":83764718,"fit":[69140098],"pending":"idle","theirHand":[83764719,83764718,5059914],"theirGrave":[69140098]}
 {"name":101403074,"fit":[69140098],"pending":"idle","theirHand":[83764719,69140098,83764718],"theirGrave":[5059914]}
 {"name":5059914,"fit":[69140098],"pending":"idle","theirHand":[83764719,83764718,5059914],"theirGrave":[69140098]}
-{"defaultsVersion":2,"amazonessCall":[57312333]}
+{"defaultsVersion":2,"aliases":{"30933452":67712104,"83764718":0,"83764719":83764718,"101403074":0},"amazonessCall":[57312333]}
 {"name":83764718,"fit":[83764718,101403074,69140098],"pending":"idle","theirHand":[69140098,5059914],"theirGrave":[83764719,83764718]}
 {"name":101403074,"fit":[83764718,101403074,69140098],"pending":"idle","theirHand":[83764719,69140098,83764718],"theirGrave":[5059914]}
 {"name":5059914,"fit":[83764718,101403074,69140098],"refused":"illegal_answer","pending":"announceCard","theirHand":[83764719,69140098,83764718,5059914],"theirGrave":[]}

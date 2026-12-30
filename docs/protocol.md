@@ -111,7 +111,8 @@ that become monsters and type bits the list lacks; without a setcodes entry for 
 `archetype` name is matched against the scripts' `SET_*` constants (an empty entry: no archetype).
 When the supplement's alias of a listed card is another number of the same card (one from before its
 release, or one of its artworks), that number gets the card's data too, and counts in `added` and `cards`:
-the engine takes a card's name and archetypes from there. Duels with `defaultsVersion` 1 do not see it.
+the engine takes a card's name and archetypes from there, and another artwork of the card is known by it
+too. Duels with `defaultsVersion` 1 do not see it, nor does `query` `card` in them or before any `init`.
 
 ### `init`
 
@@ -444,7 +445,7 @@ A named query: `args` in, `value` out. Built in:
 
 | Name | Args | Value |
 |---|---|---|
-| `card` | `{ code }` | the card's data as loaded (`type`, `atk`, `def`, `level`, `race`, `attribute`, scales, `linkMarker`, `setcodes`, `alias`), or `null` |
+| `card` | `{ code }` | the card's data as the duel has it (by its `defaultsVersion`; before any `init`, as with 1): `type`, `atk`, `def`, `level`, `race`, `attribute`, scales, `linkMarker`, `setcodes`, `alias`; or `null` |
 | `fieldCard` | `{ ctrl, loc, seq }` | the card at that place now: `code`, `alias`, place, `pos`, `owner`, `type`, and in a Monster Zone its current `atk`, `def`, `level`, `rank`, `link`, `attribute`, `race`, `overlay`; `null` when empty |
 | `chain` | | the chain's cards where they are now (`{ code, ctrl, loc, seq, desc }` per link) |
 | `declarable` | `{ codes }` | those of `codes` that the pending `announceCard` prompt takes as an answer, in the order given; a `bad_request` at another prompt. The filter can be built from cards only that player knows, so give the reply only to the player who is asked |

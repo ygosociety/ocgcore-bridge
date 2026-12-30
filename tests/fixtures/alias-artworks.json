@@ -1,0 +1,8 @@
+{
+  "data": [
+    {"id": 1001, "name": "Listed by its new number", "type": "Spell Card", "race": "Normal", "card_images": [{"id": 1001}, {"id": 1000}, {"id": 1002}]},
+    {"id": 2000, "name": "Known by an artwork", "type": "Spell Card", "race": "Normal", "card_images": [{"id": 2000}, {"id": 2001}, {"id": 2002}]},
+    {"id": 3000, "name": "Always treated as another", "type": "Spell Card", "race": "Normal", "card_images": [{"id": 3000}, {"id": 3001}]},
+    {"id": 4000, "name": "Another", "type": "Spell Card", "race": "Normal", "card_images": [{"id": 4000}, {"id": 4001}]}
+  ]
+}

@@ -794,7 +794,9 @@ scenarios.otherNumbers = async (out) => {
   for (const defaultsVersion of [1, 2]) {
     const start = async (mine, theirs, main) => (await b.call('init', { responder: { holdKinds: ['announceCard'], defaultsVersion }, players: [{ startingHand: 0, board: mine, main }, { startingHand: 0, board: hand(theirs), main: elves }] })).state;
     let st = await start(hand([57312333]), [], [...elves, 5059914]);
-    out.push({ defaultsVersion, amazonessCall: st.pending.activatable.map((c) => c.code) });
+    const cards = {};
+    for (const code of [83764718, 83764719, 101403074, 30933452]) cards[code] = (await b.call('query', { name: 'card', args: { code } })).value?.alias ?? null;
+    out.push({ defaultsVersion, aliases: cards, amazonessCall: st.pending.activatable.map((c) => c.code) });
     for (const name of [83764718, 101403074, 5059914]) {
       st = await start([{ code: 15800838, loc: 8, seq: 0, pos: 10 }, ...hand([69140098])], [83764719, 69140098, 83764718, 5059914], elves);
       st = (await b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((c) => c.code === 15800838) }, hints: { hold: [0] } })).state;

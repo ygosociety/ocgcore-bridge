@@ -12,12 +12,13 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
   - such a card is in its archetype. It was in none, so its own effects and those of other cards that ask
     for the archetype passed it by (77 cards);
   - it can be declared by `announceCard`, by that number (`query` `card` gives it as `alias`), and all its
-    numbers are the declared card;
+    numbers, its other artworks too, are the declared card;
   - a card whose number from before the release is always treated as another card is treated so as well
     (Marincess Blue Crystal Heart, Salamangreat Shrine).
 
   Without it, or with 1, a duel knows the cards as before, so a duel recorded with an older version plays
   again as it was. A duel recorded by 0.1.9 with 2 can go another way when it has one of these cards.
+- `query` `card` answers by the `defaultsVersion` of the duel, and before any `init` as with 1.
 - A card database loaded after the list replaces such an entry with its own.
 
 ### Added

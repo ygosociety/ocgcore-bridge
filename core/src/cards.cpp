@@ -136,9 +136,11 @@ constexpr uint32_t LAST_PASSCODE = 99999999;
 
 // The engine knows a card with an alias by that number alone, its archetypes too. When
 // the alias is another number of the same card, it needs an entry of its own: the
-// supplement's database has one, the list often has not.
+// supplement's database has one, the list often has not. A card that was known by the
+// first number (another artwork) is known by that one too.
 void complete_aliases(std::map<uint32_t, CardEntry>& cards, const std::unordered_map<uint32_t, uint32_t>& aliases) {
     std::vector<CardEntry> added;
+    std::unordered_map<uint32_t, uint32_t> known_by;
     for (auto& [code, e] : cards) {
         const auto named = aliases.find(code);
         if (named == aliases.end() || !e.alias || e.alias != named->second) continue;
@@ -149,12 +151,14 @@ void complete_aliases(std::map<uint32_t, CardEntry>& cards, const std::unordered
             if (art.alias != code) continue;
             art.former_alias = art.alias;
             art.alias = 0;
+            known_by[code] = art.code;
         } else if (e.alias > LAST_PASSCODE) {
             const auto treated = aliases.find(e.alias);
             if (treated != aliases.end() && treated->second != code && cards.count(treated->second)) {
                 // That number is always treated as another card: so is this one.
                 e.former_alias = e.alias;
                 e.alias = treated->second;
+                known_by[code] = e.alias;
                 continue;
             }
             CardEntry other = e;
@@ -163,7 +167,14 @@ void complete_aliases(std::map<uint32_t, CardEntry>& cards, const std::unordered
             other.former_alias = code;
             other.added = true;
             added.push_back(std::move(other));
+            known_by[code] = e.alias;
         }
+    }
+    for (auto& [code, e] : cards) {
+        const auto by = e.former_alias ? known_by.end() : known_by.find(e.alias);
+        if (by == known_by.end()) continue;
+        e.former_alias = e.alias;
+        e.alias = by->second;
     }
     for (auto& e : added) cards.emplace(e.code, std::move(e));
 }

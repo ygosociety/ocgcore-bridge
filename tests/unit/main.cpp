@@ -459,9 +459,28 @@ TEST(cards_json_aliases) {
     CHECK(!bare.find(101403074) && bare.find(83764718)->alias == 83764719);
 }
 
+// Another artwork of a card that is known by its other number: by that one too, and by the card's own as before.
+TEST(cards_json_alias_artworks) {
+    CardDatabase db;
+    JsonSourceOptions opts;
+    opts.setcodes_json = fixture("alias-artworks-setcodes.json");
+    CHECK(db.load_ygoprodeck_json(fixture("alias-artworks.json"), opts) > 0);
+    Session s(&db, "");
+    const auto alias = [&](uint32_t code) {
+        const json c = s.query("card", {{"code", code}});
+        return c.is_null() ? -1 : c["alias"].get<int64_t>();
+    };
+    // Before any init as by version 1.
+    for (const auto& [code, by] : {std::pair{1001u, 200000001}, {1000u, 1001}, {1002u, 1001}, {200000001u, -1}, {2000u, 2001}, {2001u, 2000}, {2002u, 2000}, {3000u, 200000003}, {3001u, 3000}, {4001u, 4000}})
+        CHECK_EQ(alias(code), by);
+    s.responder().defaults_version = 2;
+    for (const auto& [code, by] : {std::pair{1001u, 200000001}, {1000u, 200000001}, {1002u, 200000001}, {200000001u, 0}, {2000u, 2001}, {2001u, 0}, {2002u, 2001}, {3000u, 4000}, {3001u, 4000}, {4000u, 0}, {4001u, 4000}})
+        CHECK_EQ(alias(code), by);
+}
+
 // Read by a child process: every field and artwork arrives as it was read.
 TEST(cards_json_apart) {
-    for (const auto& [list, supplement] : {std::pair{"mini-cards.json", "mini-setcodes.json"}, std::pair{"list-gaps.json", "list-gaps-setcodes.json"}, std::pair{"aliases.json", "../../data/setcodes.json"}}) {
+    for (const auto& [list, supplement] : {std::pair{"mini-cards.json", "mini-setcodes.json"}, std::pair{"list-gaps.json", "list-gaps-setcodes.json"}, std::pair{"aliases.json", "../../data/setcodes.json"}, std::pair{"alias-artworks.json", "alias-artworks-setcodes.json"}}) {
         CardDatabase here, apart;
         JsonSourceOptions opts;
         opts.setcodes_json = fixture(supplement);

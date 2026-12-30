@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Named queries (Session::register_query) and the built-in ones:
-//   card       { code }            the card's data as loaded (null when unknown)
+//   card       { code }            the card's data as the duel has it (null when unknown)
 //   fieldCard  { ctrl, loc, seq }  the card at a place now, with its current stats (null when empty)
 //   chain      {}                  the chain's links, each card where it is now
 //   declarable { codes }           which of these codes the pending announceCard prompt takes
@@ -19,10 +19,10 @@ uint32_t arg_u32(const json& args, const char* key) {
     return static_cast<uint32_t>(args[key].get<int64_t>());
 }
 
-json card_entry_json(const CardEntry& e) {
+json card_entry_json(const CardEntry& e, uint32_t alias) {
     json setcodes = json::array();
     for (uint16_t s : e.setcodes) setcodes.push_back(s);
-    return {{"code", e.code}, {"alias", e.alias}, {"type", e.type}, {"atk", e.attack}, {"def", e.defense},
+    return {{"code", e.code}, {"alias", alias}, {"type", e.type}, {"atk", e.attack}, {"def", e.defense},
             {"level", e.pack_scales ? (e.level & 0xFFFF) : e.level}, {"race", std::to_string(e.race)},
             {"attribute", e.attribute}, {"lscale", e.lscale}, {"rscale", e.rscale},
             {"linkMarker", e.link_marker}, {"setcodes", std::move(setcodes)}};
@@ -66,8 +66,8 @@ json Session::query(const std::string& name, const json& args) {
 
 void Session::register_builtin_queries() {
     register_query("card", [](Session& s, const json& args) -> json {
-        const CardEntry* e = s.cards() ? s.cards()->find(arg_u32(args, "code")) : nullptr;
-        return e ? card_entry_json(*e) : json();
+        const CardEntry* e = s.card_of(arg_u32(args, "code"));
+        return e ? card_entry_json(*e, s.alias_of(*e)) : json();
     });
     register_query("fieldCard", [](Session& s, const json& args) -> json {
         const uint32_t ctrl = arg_u32(args, "ctrl"), loc = arg_u32(args, "loc"), seq = arg_u32(args, "seq");
