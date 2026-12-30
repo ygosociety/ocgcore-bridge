@@ -2,6 +2,24 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## Unreleased
+
+### Added
+- `init.responder.defaultsVersion: 2`: default answers that do not depend on the order of a Deck or on
+  cards the player has not seen. Without it (or with 1) every answer is the one of 0.1.8, so a duel
+  recorded with an older version plays again as it was. Store the number with the duel. With 2:
+  - `announceCard`: the lowest code that fits among the player's own cards at the start and the cards
+    open to both players, else among all known cards; the prompt stays open when no card fits;
+  - `card`, `unselectCard`, `tribute` and `sum`: cards in a Deck, an Extra Deck or the player's own hand
+    are taken by code, not by where they lie;
+  - `sortCard`: cards of a Deck are put in the order of their codes;
+  - an answer to `announceCard` that does not fit the filter, or is no known card, is an
+    `illegal_answer`, and the prompt stays open.
+- `hello` has `defaultsVersion`, the highest one the server knows.
+- Query `declarable { codes }`: which of these codes the pending `announceCard` prompt takes.
+- C++: `ResponderConfig::defaults_version`, `Session::encode`, `Session::declarable`.
+- Golden scenarios `declareName`, `declarable` and `defaultOrder`.
+
 ## 0.1.8
 
 ### Added

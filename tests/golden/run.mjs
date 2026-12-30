@@ -1671,6 +1671,183 @@ scenarios.orderDecksPlay = async (out) => {
   out.push(tally);
 };
 
+// The default answer to "declare a card name", with the defaults of up to 0.1.8 and with
+// `defaultsVersion: 2`: that one goes by the player's own cards at the start and by the open cards,
+// whatever the order of the Decks and the other player's unseen cards.
+async function declareName(out, defaultsVersion) {
+  const names = [];
+  const b = startBridge(null, { onEvent: (e) => { if (e.hintType === 8) names.push(Number(e.data)); } });
+  await b.readyP;
+  const setup = (mine, theirs, more = {}) => ({ seed: 3, events: { subscribe: ['hint'] }, ...(defaultsVersion ? { responder: { defaultsVersion } } : {}), ...more, players: [{ startingHand: 0, ...mine }, { startingHand: 5, ...theirs }] });
+  const declared = async (code, options) => { await b.call('init', options); names.length = 0; await use(b, code); return names[0] ?? null; };
+  const pool = [...new Set([...decks.classic.main, ...decks.spellcasters.main])].filter((c) => !ten.includes(c));
+  const own = ten.filter((c) => c !== 423705);
+  const lists = Array.from({ length: 8 }, (_, i) => shuffled(pool.length, 60 + i).slice(0, 15).map((k) => pool[k]));
+
+  // D.D. Designator, Prohibition and Mind Crush: eight hands of the other player, two orders of the own Deck.
+  for (const code of [33423043, 43711255, 15800838]) {
+    const board = [...hand([5318639]), code === 15800838 ? { code, loc: 8, seq: 0, pos: 10 } : hand([code])[0]];
+    const got = [];
+    let inHand = 0;
+    for (const theirs of lists) for (const main of [own, [...own].reverse()]) {
+      const name = await declared(code, setup({ main, board }, { main: theirs }));
+      got.push(name);
+      if (theirs.slice(0, 5).includes(name)) inHand++;
+    }
+    out.push({ code, asked: got.length, names: [...new Set(got)], inHand });
+  }
+  const scriptDirs = [path.join(here, '../fixtures/scripts-declare'), '', 'official'];
+  // The filter names the monsters of the own Deck, in its order.
+  const orders = [];
+  for (let i = 0; i < 4; i++) orders.push(await declared(55144522, setup({ main: shuffled(own.length, i).map((k) => own[k]), board: hand([55144522]) }, { main: lists[0] }, { scriptDirs })));
+  out.push({ fromDeck: orders });
+
+  // The other player's cards count when they are open.
+  const places = { faceUp: { loc: 4, seq: 0, pos: 1 }, faceDown: { loc: 4, seq: 0, pos: 8 }, grave: { loc: 16, seq: 0, pos: 1 }, banished: { loc: 32, seq: 0, pos: 1 }, banishedFaceDown: { loc: 32, seq: 0, pos: 10 }, hand: { loc: 2, seq: 0, pos: 10 } };
+  const seen = {};
+  for (const [name, place] of Object.entries(places)) seen[name] = await declared(43711255, setup({ main: own, board: hand([43711255]) }, { main: lists[0], board: [{ code: 423705, ...place }] }));
+  seen.material = await declared(43711255, setup({ main: own, board: hand([43711255]) }, { main: lists[0], board: [{ code: 84013237, loc: 4, seq: 0, pos: 1, materials: [423705] }] }));
+  out.push({ open: seen });
+
+  // No own or open card fits: the lowest known one, also when the other player holds the other.
+  const others = own.filter((c) => c !== 89631139 && c !== 46986414);
+  const either = [];
+  for (const main of [lists[0], [89631139, ...lists[0]]]) either.push(await declared(85852291, setup({ main: others, board: hand([85852291]) }, { main }, { scriptDirs })));
+  out.push({ either });
+
+  // No card at all fits: version 2 leaves the prompt to the caller.
+  let st = (await b.call('init', setup({ main: own, board: hand([37812118]) }, { main: lists[0] }, { scriptDirs }))).state;
+  while (st.pending.kind === 'chain') st = (await b.call('respond', { answer: { index: -1 } })).state;
+  let r = await b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((a) => a.code === 37812118) } });
+  const left = { status: r.status, kind: r.state.pending.kind, opcodes: r.state.pending.opcodes, answered: r.answered.map((a) => a.kind) };
+  out.push(left);
+
+  // The prompt held for the player (D.D. Designator: no Extra Deck monster): an Extra Deck monster, no
+  // card at all, a card.
+  const responder = { holdKinds: ['announceCard'], ...(defaultsVersion ? { defaultsVersion } : {}) };
+  const tried = [];
+  for (const answer of [{ code: 1861629 }, { raw: 'fd671c00' }, { code: 999999999 }, { code: 89631139 }]) {
+    st = (await b.call('init', setup({ main: own, board: hand([33423043, 5318639]) }, { main: lists[0] }, { responder }))).state;
+    const hints = { hold: [0] };
+    r = await b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((a) => a.code === 33423043) }, hints });
+    names.length = 0;
+    const held = r.status;
+    let said = 'ok';
+    try { r = await b.call('respond', { answer, hints }); } catch (e) { said = `${e.code}: ${e.message}`; r = await b.call('advance', { hints }); }
+    tried.push({ answer, held, said, names: [...names], kind: r.state.pending.kind });
+  }
+  out.push({ tried });
+  b.close();
+}
+scenarios.declareName = async (out) => {
+  await declareName(out);
+  out.push({ defaultsVersion: 2 });
+  await declareName(out, 2);
+};
+
+// The query for a list of names, and what a server says of the defaults it knows.
+scenarios.declarable = async (out) => {
+  const b = startBridge();
+  await b.readyP;
+  const { defaultsVersion } = await b.call('hello');
+  const refused = async (type, fields) => { try { await b.call(type, fields); return 'ok'; } catch (e) { return `${e.code}: ${e.message}`; } };
+  const players = [{ startingHand: 0, main: ten, board: hand([33423043, 5318639]) }, { startingHand: 5, main: ten }];
+  const values = [];
+  for (const v of [0, 3, '2', -1, null, 1, 2]) values.push([v, await refused('init', { players, responder: { defaultsVersion: v } })]);
+  out.push({ defaultsVersion, values });
+  const ask = (codes, session) => b.call('query', { name: 'declarable', args: { codes } }, session);
+  for (const v of [1, 2]) {
+    let st = (await b.call('init', { seed: 3, players, responder: { holdKinds: ['announceCard'], defaultsVersion: v } })).state;
+    const early = await refused('query', { name: 'declarable', args: { codes: [89631139] } });
+    st = (await b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((a) => a.code === 33423043) }, hints: { hold: [0] } })).state;
+    const codes = [89631139, 1861629, 999999999, 46986414, 4294967296, 0, 46986414];
+    const f = (await b.call('fork')).session;
+    out.push({ version: v, early, kind: st.pending.kind, fit: (await ask(codes)).value, inFork: (await ask(codes, f)).value, none: (await ask([])).value,
+      bad: [await refused('query', { name: 'declarable' }), await refused('query', { name: 'declarable', args: { codes: ['x'] } }), await refused('query', { name: 'declarable', args: { codes: [-1] } })],
+      same: same(st, (await b.call('state')).state) });
+  }
+  b.close();
+};
+
+// What the defaults take from a Deck, an Extra Deck and a hand: with `defaultsVersion: 2` the same
+// cards whatever the order. The spell of scripts-order asks for one choice, by its player's LP.
+scenarios.defaultOrder = async (out) => {
+  const told = [];
+  const b = startBridge(null, { onEvent: (e) => { if (e.hintType === 9) told.push(Number(e.data)); } });
+  await b.readyP;
+  const scriptDirs = [path.join(here, '../fixtures/scripts-order'), '', 'official'];
+  const main = [...ten, 423705, 423705, 69140098];
+  const extra = [...new Set([1861629, 84013237, ...decks.classic.extra, ...decks.spellcasters.extra])].slice(0, 5);
+  const kinds = ['ownDeck', 'otherDeck', 'ownHand', 'otherHand', 'ownExtra', 'otherExtra', 'deckAndGrave', 'unselectDeck', 'unselectHand', 'sumDeck', 'sumHand', 'sumGreaterDeck', 'sumGreaterHand'];
+  const start = async (mode, k, responder) => {
+    const put = (l, salt) => shuffled(l.length, 100 * k + salt).map((i) => l[i]);
+    const side = (salt) => ({ startingHand: 0, main: put(main, salt), extra: put(extra, salt + 1), board: [...put(ten, salt + 2).map((code) => ({ code, loc: 2, seq: 0, pos: 10 })), { code: 6480253, loc: 16, seq: 0, pos: 1 }] });
+    const [mine, theirs] = [side(1), side(5)];
+    mine.board.push(hand([55144522])[0]);
+    mine.lp = 1000 * mode;
+    return b.call('init', { seed: 7, scriptDirs, responder, events: { subscribe: ['hint'] }, players: [mine, theirs] });
+  };
+  const taken = async () => { told.length = 0; await use(b, 55144522); const cards = []; for (let i = 0; i < told.length; i += 2) cards.push(told.slice(i, i + 2)); return cards; };
+  const seen = (list) => [...new Set(list.map((x) => JSON.stringify(x)))];
+  for (const defaultsVersion of [1, 2]) {
+    const responder = { sum: 'checked', defaultsVersion };
+    for (const [m, kind] of kinds.entries()) {
+      const got = [];
+      let firstTwo = 0; // the first two of the other player's hand: that one goes by place
+      for (let k = 0; k < 8; k++) {
+        await start(m + 1, k, responder);
+        const theirs = (await b.call('snapshot')).players[1].hand.map((c) => c.code);
+        got.push((await taken()).map(([code]) => code).sort((x, y) => x - y));
+        if (same(theirs.slice(0, 2).sort((x, y) => x - y), got[k])) firstTwo++;
+      }
+      const codes = seen(got);
+      out.push({ version: defaultsVersion, kind, duels: got.length, different: codes.length, ...(codes.length === 1 ? { codes: got[0] } : {}), ...(kind === 'otherHand' ? { firstTwo } : {}) });
+    }
+    // Copies: one duel, its Deck in eight orders; which of the three copies is taken.
+    const copies = [];
+    for (let k = 0; k < 8; k++) {
+      await start(1, 0, responder);
+      await b.call('orderDecks', { decks: [shuffled(main.length, 300 + k), null] });
+      copies.push((await taken()).map(([, id]) => id).sort((x, y) => x - y));
+    }
+    out.push({ version: defaultsVersion, copies: seen(copies).length });
+    // sortCard: a whole Deck, to the bottom and to the top; one duel, its Decks in eight orders.
+    for (const [mode, kind] of [[14, 'sortBottom'], [15, 'sortTop']]) {
+      const sorted = [];
+      for (let k = 0; k < 8; k++) {
+        await start(mode, 0, responder);
+        await b.call('orderDecks', { decks: [shuffled(main.length, 500 + k), shuffled(main.length, 600 + k)] });
+        sorted.push(await taken());
+      }
+      const codes = seen(sorted.map((l) => l.map(([code]) => code)));
+      out.push({ version: defaultsVersion, kind, duels: 8, different: codes.length, withCopies: seen(sorted).length, ...(codes.length === 1 ? { codes: JSON.parse(codes[0]) } : {}) });
+    }
+    // Pot of Prosperity: two of the three cards on top go to the bottom.
+    const bottoms = [];
+    for (let k = 0; k < 6; k++) {
+      const top = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]][k].map((i) => [423705, 2460565, 5053103][i]);
+      await b.call('init', { seed: 7, scriptDirs, responder, players: [{ startingHand: 0, main: [...top, ...ten], extra, board: hand([84211599]) }, { startingHand: 0, main: ten }] });
+      await use(b, 84211599);
+      const bottom = [];
+      for (const seq of [1, 0]) bottom.push((await b.call('query', { name: 'fieldCard', args: { ctrl: 0, loc: 1, seq } })).value.code);
+      bottoms.push([(await b.call('snapshot')).players[0].hand.map((c) => c.code), bottom]);
+    }
+    out.push({ version: defaultsVersion, prosperity: seen(bottoms) });
+    // A Tribute from the hand.
+    const tributes = [];
+    for (let k = 0; k < 8; k++) {
+      const inHand = shuffled(6, 400 + k).map((i) => [423705, 5053103, 69140098, 40640057, 26202165, 70781052][i]);
+      let st = (await b.call('init', { seed: 7, scriptDirs, responder, players: [{ startingHand: 0, main: ten, board: hand(inHand) }, { startingHand: 0, main: ten }] })).state;
+      st = (await b.call('respond', { answer: { action: 'summon', index: st.pending.summonable.findIndex((c) => c.code === 70781052) } })).state;
+      const snap = (await b.call('snapshot')).players[0];
+      tributes.push([snap.mzone.filter(Boolean).map((c) => c.code), snap.grave.map((c) => c.code)]);
+    }
+    out.push({ version: defaultsVersion, tributes: seen(tributes) });
+  }
+  b.close();
+};
+
+
 // A server built on the server library with C++ extensions
 // (examples/extended-server): a query, a message filter, a replacement default.
 if (EXTENDED_BIN) scenarios.extendedServer = async (out) => {

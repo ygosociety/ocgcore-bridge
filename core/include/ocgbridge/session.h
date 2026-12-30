@@ -101,6 +101,8 @@ enum class SumSolver {
     Checked, // both modes, as the engine checks them
 };
 
+constexpr int kDefaultsVersion = 2; // the highest ResponderConfig::defaults_version
+
 struct ResponderConfig {
     SumSolver sum_solver{SumSolver::Exact};
     // Per player: prompt messages the ask hook is asked for (any prompt but
@@ -121,6 +123,10 @@ struct ResponderConfig {
     // Prompt messages never answered automatically (left to the caller, as a
     // decision point is).
     std::set<uint8_t> manual_msgs;
+    // Which default answers: 1, those of up to 0.1.8; 2, defaults that go by
+    // neither the order of a Deck nor cards the player has not seen, and declared
+    // names checked against the filter (docs/protocol.md, "Defaults, version 2").
+    int defaults_version{1};
     // Replacement defaults as fixed answers (answers.h), per prompt message:
     // used when the answer is legal for the prompt, else the next default.
     std::map<uint8_t, json> default_answers;
@@ -216,6 +222,12 @@ public:
     // Every engine message is kept for take_messages().
     void set_record_messages(bool on) { record_messages_ = on; }
 
+    // encode_answer() (answers.h) for the pending prompt; with defaults_version 2 a
+    // declared name must also pass declarable().
+    bool encode(const json& answer, std::vector<uint8_t>& out, std::string& reason) const;
+    // Whether the pending MSG_ANNOUNCE_CARD takes the name of this known card.
+    bool declarable(uint32_t code) const;
+
     // ── Extension points ──
     // A replacement default for prompt message `msg` (nullptr removes it).
     void set_default_answer(uint8_t msg, DefaultAnswer fn);
@@ -223,7 +235,7 @@ public:
     // Returns an id for remove_message_filter. Filters run in the order added.
     int add_message_filter(MessageFilter filter);
     void remove_message_filter(int id);
-    // Replaces a query of the same name. Built in: "card", "fieldCard", "chain".
+    // Replaces a query of the same name. Built in: "card", "fieldCard", "chain", "declarable".
     void register_query(const std::string& name, QueryHandler handler);
     void unregister_query(const std::string& name) { queries_.erase(name); }
     bool has_query(const std::string& name) const { return queries_.count(name) > 0; }
@@ -346,6 +358,7 @@ private:
     void parse_messages(const uint8_t* buf, uint32_t len);
     uint32_t card_code_at(uint8_t ctrl, uint8_t loc, uint32_t seq) const;
     uint32_t pick_declarable_code(const std::vector<uint8_t>& buf) const;
+    std::vector<size_t> pick_order(const std::vector<CardRef>& cards) const;
     void add_board(const PlayerSetup& p, uint8_t team);
     void load_puzzle(const std::string& file);
     bool load_script_file(void* duel, const std::string& file, const char* name);

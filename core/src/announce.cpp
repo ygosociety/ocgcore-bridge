@@ -7,6 +7,7 @@
 #include "internal.h"
 
 #include <cstring>
+#include <set>
 
 namespace ocgbridge {
 
@@ -81,26 +82,62 @@ bool is_declarable(const CardEntry& cd, const std::vector<uint64_t>& ops) {
         || ((alias || !cd.alias) && (token || (cd.type & (TYPE_MONSTER + TYPE_TOKEN)) != (TYPE_MONSTER + TYPE_TOKEN)));
 }
 
-// A code the engine accepts for this MSG_ANNOUNCE_CARD ([count:u8] + count*u64):
-// preferably one in the opponent's deck, then the declaring player's own, then
-// any known card. 0 when none fits.
-uint32_t Session::pick_declarable_code(const std::vector<uint8_t>& buf) const {
-    if (buf.size() < 3 || !cards_) return 0;
-    uint8_t player = buf[1];
-    uint8_t count = buf[2];
+// The filter program of a MSG_ANNOUNCE_CARD ([count:u8] + count*u64).
+static std::vector<uint64_t> filter_of(const std::vector<uint8_t>& buf) {
     std::vector<uint64_t> ops;
+    const size_t count = buf.size() > 2 ? buf[2] : 0;
     for (size_t i = 0; i < count && 3 + (i + 1) * 8 <= buf.size(); ++i) {
         uint64_t v;
         std::memcpy(&v, buf.data() + 3 + i * 8, 8);
         ops.push_back(v);
     }
+    return ops;
+}
+
+bool Session::declarable(uint32_t code) const {
+    const CardEntry* e = pending_msg_ == MSG_ANNOUNCE_CARD && cards_ ? cards_->find(code) : nullptr;
+    return e && is_declarable(*e, filter_of(pending_buf_));
+}
+
+bool Session::encode(const json& answer, std::vector<uint8_t>& out, std::string& reason) const {
+    if (!encode_answer(pending_buf_, answer, out, reason)) return false;
+    if (responder_.defaults_version < 2 || pending_msg_ != MSG_ANNOUNCE_CARD) return true;
+    uint32_t code = 0;
+    if (out.size() == 4) std::memcpy(&code, out.data(), 4);
+    if (declarable(code)) return true;
+    reason = "not a card name the prompt takes";
+    return false;
+}
+
+// A code the engine accepts for this MSG_ANNOUNCE_CARD, 0 when none fits.
+// Version 1: the first one in the opponent's list, then in the declaring
+// player's own, then the lowest of all known cards. Version 2: the lowest among
+// the cards the player started with and the cards open to both, else the lowest
+// of all known cards.
+uint32_t Session::pick_declarable_code(const std::vector<uint8_t>& buf) const {
+    if (buf.size() < 3 || !cards_ || !duel_) return 0;
+    const uint8_t player = buf[1] & 1;
+    const std::vector<uint64_t> ops = filter_of(buf);
     auto ok = [&](uint32_t code) {
         const CardEntry* e = cards_->find(code);
         return e && is_declarable(*e, ops);
     };
-    for (int side : { 1 - (player & 1), player & 1 })
-        for (uint32_t code : deck_codes_[side])
+    if (responder_.defaults_version < 2) {
+        for (int side : { 1 - player, +player })
+            for (uint32_t code : deck_codes_[side])
+                if (ok(code)) return code;
+    } else {
+        std::set<uint32_t> seen(deck_codes_[player].begin(), deck_codes_[player].end());
+        for (const auto& pl : static_cast<duel*>(duel_)->game_field->player)
+            for (const card_vector* list : { &pl.list_mzone, &pl.list_szone, &pl.list_grave, &pl.list_remove, &pl.list_extra })
+                for (const card* c : *list) {
+                    if (!c || (list != &pl.list_grave && !c->is_position(POS_FACEUP))) continue;
+                    seen.insert(c->data.code);
+                    for (const card* m : c->xyz_materials) if (m) seen.insert(m->data.code);
+                }
+        for (uint32_t code : seen)
             if (ok(code)) return code;
+    }
     for (const auto& [code, entry] : cards_->all())
         if (is_declarable(entry, ops)) return code;
     return 0;

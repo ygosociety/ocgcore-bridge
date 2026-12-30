@@ -254,7 +254,7 @@ bool Server::ask(Session& s, const json& prompt, std::vector<uint8_t>& resp) {
             const json answer = msg.value("answer", json());
             if (answer.is_null()) return false;
             std::string reason;
-            if (encode_answer(s.pending_buf(), answer, resp, reason)) return true;
+            if (s.encode(answer, resp, reason)) return true;
             std::fprintf(stderr, "[ocgcore-bridge] ask %ld: answer rejected (%s), default answer used\n", id, reason.c_str());
             return false;
         }
@@ -648,7 +648,7 @@ json Server::dispatch(const std::string& type, const json& msg) {
     if (type == "hello") {
         return {{"protocol", protocol::VERSION}, {"version", OCGBRIDGE_VERSION}, {"cdb", CardDatabase::cdb_supported()},
                 {"cards", cards_.size()}, {"fork", is_fork_}, {"pid", static_cast<long>(getpid())},
-                {"queries", session_.query_names()}};
+                {"queries", session_.query_names()}, {"defaultsVersion", kDefaultsVersion}};
     }
     if (type == "loadCards") {
         if (msg.contains("scripts") && msg["scripts"].is_string()) scripts_ = msg["scripts"].get<std::string>();
@@ -694,7 +694,7 @@ json Server::dispatch(const std::string& type, const json& msg) {
         if (!msg.contains("answer")) throw Error("bad_request", "respond needs an answer");
         std::vector<uint8_t> resp;
         std::string reason;
-        if (!encode_answer(session_.pending_buf(), msg["answer"], resp, reason)) throw Error("illegal_answer", reason);
+        if (!session_.encode(msg["answer"], resp, reason)) throw Error("illegal_answer", reason);
         session_.submit(resp);
         const std::string then = msg.value("then", std::string{"advance"});
         std::vector<Answered> log;
@@ -719,7 +719,7 @@ json Server::dispatch(const std::string& type, const json& msg) {
     if (type == "encode") {
         std::vector<uint8_t> resp;
         std::string reason;
-        if (!encode_answer(session_.pending_buf(), msg.value("answer", json()), resp, reason)) throw Error("illegal_answer", reason);
+        if (!session_.encode(msg.value("answer", json()), resp, reason)) throw Error("illegal_answer", reason);
         return {{"raw", to_hex(resp)}};
     }
     if (type == "snapshot") return {{"players", session_.snapshot()}};

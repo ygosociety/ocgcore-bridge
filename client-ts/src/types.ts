@@ -266,6 +266,11 @@ export interface ResponderOptions {
   effectYesNoRepeatLimit?: number;
   /** Prompt kinds never answered automatically. */
   manual?: PromptKindOrAll[];
+  /**
+   * Which default answers: 1 (the default), those of up to 0.1.8; 2, answers that do not depend on the
+   * order of a Deck or on cards the player has not seen, and declared names are checked. Ask `hello` first.
+   */
+  defaultsVersion?: 1 | 2;
   /** Replacement defaults: a fixed answer per kind, used when it is legal for the prompt. */
   defaults?: Partial<Record<PromptKind, Answer>>;
 }
@@ -416,4 +421,6 @@ export interface Hello {
   pid: number;
   /** Named queries the server answers (query). */
   queries: string[];
+  /** The highest `responder.defaultsVersion` it knows (absent: up to 0.1.8, only the first). */
+  defaultsVersion?: number;
 }
