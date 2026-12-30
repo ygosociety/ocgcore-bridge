@@ -1885,7 +1885,7 @@ scenarios.lentEffects = async (out) => {
   const side = { startingHand: 0, main: [...ten, ...ten, ...ten, ...ten] };
   for (const [i, name] of ['endPhase', 'chainEnd', 'faceDown', 'replaced', 'negated'].entries()) {
     let told;
-    out.push({ name, ...(await plays(12, (e) => { if (e.hintType === 9) told.push(Number(e.data)); }, async (b) => {
+    const duel = async (b) => {
       told = [];
       const until = async (st, done) => {
         for (let n = 0; n < 20 && !done(st); n++) {
@@ -1905,7 +1905,9 @@ scenarios.lentEffects = async (out) => {
       if (name === 'endPhase') st = await until((await b.call('respond', { answer: { action: 'end' } })).state, (s) => s.turn === 2 && s.pending.kind === 'idle');
       const snap = (await b.call('snapshot')).players;
       return { turn: st.turn, prompt: st.pending.kind, told, field: snap.map((p) => [...p.mzone, ...p.szone].filter(Boolean).map((c) => [c.code, c.position ?? c.pos])), grave: snap.map((p) => p.grave.map((c) => c.code)) };
-    })) });
+    };
+    // Several duels in each bridge: in one alone the order of the entries is mostly a harmless one.
+    out.push({ name, duelsEach: 20, ...(await plays(12, (e) => { if (e.hintType === 9) told.push(Number(e.data)); }, async (b) => { let last; for (let k = 0; k < 20; k++) last = await duel(b); return last; })) });
   }
 };
 

@@ -312,7 +312,8 @@ Before the built-in default, in this order: the hints, the ask hook (`ask` kinds
 With `init.responder.defaultsVersion: 2` the defaults do not depend on the order of a Deck or on cards the
 player has not seen. Without the option, or with 1, all answers are those of 0.1.8. Default answers are
 not part of what a caller sends, so a duel is played again from its requests only with the same number:
-store it with the duel, and leave duels stored without one at 1. Forks keep the number of their duel. A
+store it with the duel, and leave duels stored without one at 1. (A duel from before 0.1.9 can still go
+another way where one of the fixes of 0.1.9 applies: see [CHANGELOG.md](../CHANGELOG.md).) Forks keep the number of their duel. A
 number the server does not know is a `bad_request`. What is different with 2:
 
 - `announceCard`: the lowest code the filter accepts among the player's own cards at the start (Main and

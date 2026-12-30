@@ -7,7 +7,8 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
 ### Added
 - `init.responder.defaultsVersion: 2`: default answers that do not depend on the order of a Deck or on
   cards the player has not seen. Without it (or with 1) every answer is the one of 0.1.8, so a duel
-  recorded with an older version plays again as it was. Store the number with the duel. With 2:
+  recorded with an older version plays again as it was, except where the fixes below apply. Store the
+  number with the duel. With 2:
   - `announceCard`: the lowest code that fits among the player's own cards at the start and the cards
     open to both players, else among all known cards; the prompt stays open when no card fits;
   - `card`, `unselectCard`, `tribute` and `sum`: cards in a Deck, an Extra Deck or the player's own hand
@@ -30,6 +31,8 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
   Knight, the Comet General or D/D/D Sky King Zeus Ragnarok, now and then. The same
   at the end of a chain, when a card is turned face-down or gets another card's effects, and when an
   activation or a summon is negated; no official card is known to get there.
+- Effects a card copied from another one could stay on it after they should have ended, now and then, when
+  it was turned face-down or left the field.
 
 ## 0.1.8
 
