@@ -1,0 +1,11 @@
+{
+  "data": [
+    {"id": 83764719, "name": "Monster Reborn", "type": "Spell Card", "race": "Normal", "card_images": [{"id": 83764719}, {"id": 83764718}]},
+    {"id": 5059914, "name": "Amazoness Dramatic Rescue", "type": "Trap Card", "race": "Normal", "archetype": "Amazoness", "card_images": [{"id": 5059914}]},
+    {"id": 57312333, "name": "Amazoness Call", "type": "Spell Card", "race": "Quick-Play", "archetype": "Amazoness", "card_images": [{"id": 57312333}]},
+    {"id": 15800838, "name": "Mind Crush", "type": "Trap Card", "race": "Normal", "card_images": [{"id": 15800838}]},
+    {"id": 69140098, "name": "Gemini Elf", "type": "Normal Monster", "race": "Spellcaster", "atk": 1900, "def": 900, "level": 4, "attribute": "EARTH", "typeline": ["Spellcaster", "Normal"], "card_images": [{"id": 69140098}]},
+    {"id": 30933452, "name": "Marincess Blue Crystal Heart", "type": "Link Monster", "race": "Cyberse", "atk": 0, "attribute": "WATER", "archetype": "Marincess", "linkval": 2, "linkmarkers": ["Bottom-Left", "Bottom-Right"], "typeline": ["Cyberse", "Link", "Effect"], "card_images": [{"id": 30933452}]},
+    {"id": 67712104, "name": "Marincess Crystal Heart", "type": "Link Monster", "race": "Cyberse", "atk": 0, "attribute": "WATER", "archetype": "Marincess", "linkval": 2, "linkmarkers": ["Bottom-Left", "Bottom-Right"], "typeline": ["Cyberse", "Link", "Effect"], "card_images": [{"id": 67712104}]}
+  ]
+}

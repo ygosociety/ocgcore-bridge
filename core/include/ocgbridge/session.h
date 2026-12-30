@@ -125,7 +125,8 @@ struct ResponderConfig {
     std::set<uint8_t> manual_msgs;
     // Which default answers: 1, those of up to 0.1.8; 2, defaults that go by
     // neither the order of a Deck nor cards the player has not seen, and declared
-    // names checked against the filter (docs/protocol.md, "Defaults, version 2").
+    // names checked against the filter, and the entries CardDatabase adds for
+    // numbers the card list lacks (docs/protocol.md, "Defaults, version 2").
     int defaults_version{1};
     // Replacement defaults as fixed answers (answers.h), per prompt message:
     // used when the answer is legal for the prompt, else the next default.
@@ -356,6 +357,9 @@ private:
     void register_builtin_queries();
     bool has_single_answer() const;
     void parse_messages(const uint8_t* buf, uint32_t len);
+    // A card's data and its alias, as the defaults version of the duel knows them.
+    const CardEntry* card_of(uint32_t code) const;
+    uint32_t alias_of(const CardEntry& e) const;
     uint32_t card_code_at(uint8_t ctrl, uint8_t loc, uint32_t seq) const;
     uint32_t pick_declarable_code(const std::vector<uint8_t>& buf) const;
     std::vector<size_t> pick_order(const std::vector<CardRef>& cards) const;

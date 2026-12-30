@@ -23,7 +23,7 @@ constexpr uint64_t ADD = 0x4000000000000000, SUB = 0x4000000100000000, MUL = 0x4
     GETTYPE = 0x4000010700000000, GETRACE = 0x4000010800000000, GETATTRIBUTE = 0x4000010900000000;
 }
 
-bool is_declarable(const CardEntry& cd, const std::vector<uint64_t>& ops) {
+bool is_declarable(const CardEntry& cd, uint32_t cd_alias, const std::vector<uint64_t>& ops) {
     using namespace declare_op;
     std::vector<int64_t> st;
     bool alias = false, token = false;
@@ -79,7 +79,7 @@ bool is_declarable(const CardEntry& cd, const std::vector<uint64_t>& ops) {
     if (st.size() != 1 || st.back() == 0) return false;
     // ygopro-core card.h's CARD_MARINE_DOLPHIN / CARD_TWINKLE_MOSS are always declarable.
     return cd.code == 78734254u || cd.code == 13857930u
-        || ((alias || !cd.alias) && (token || (cd.type & (TYPE_MONSTER + TYPE_TOKEN)) != (TYPE_MONSTER + TYPE_TOKEN)));
+        || ((alias || !cd_alias) && (token || (cd.type & (TYPE_MONSTER + TYPE_TOKEN)) != (TYPE_MONSTER + TYPE_TOKEN)));
 }
 
 // The filter program of a MSG_ANNOUNCE_CARD ([count:u8] + count*u64).
@@ -95,8 +95,8 @@ static std::vector<uint64_t> filter_of(const std::vector<uint8_t>& buf) {
 }
 
 bool Session::declarable(uint32_t code) const {
-    const CardEntry* e = pending_msg_ == MSG_ANNOUNCE_CARD && cards_ ? cards_->find(code) : nullptr;
-    return e && is_declarable(*e, filter_of(pending_buf_));
+    const CardEntry* e = pending_msg_ == MSG_ANNOUNCE_CARD ? card_of(code) : nullptr;
+    return e && is_declarable(*e, alias_of(*e), filter_of(pending_buf_));
 }
 
 bool Session::encode(const json& answer, std::vector<uint8_t>& out, std::string& reason) const {
@@ -119,8 +119,8 @@ uint32_t Session::pick_declarable_code(const std::vector<uint8_t>& buf) const {
     const uint8_t player = buf[1] & 1;
     const std::vector<uint64_t> ops = filter_of(buf);
     auto ok = [&](uint32_t code) {
-        const CardEntry* e = cards_->find(code);
-        return e && is_declarable(*e, ops);
+        const CardEntry* e = card_of(code);
+        return e && is_declarable(*e, alias_of(*e), ops);
     };
     if (responder_.defaults_version < 2) {
         for (int side : { 1 - player, +player })
@@ -139,7 +139,7 @@ uint32_t Session::pick_declarable_code(const std::vector<uint8_t>& buf) const {
             if (ok(code)) return code;
     }
     for (const auto& [code, entry] : cards_->all())
-        if (is_declarable(entry, ops)) return code;
+        if ((!entry.added || responder_.defaults_version >= 2) && is_declarable(entry, alias_of(entry), ops)) return code;
     return 0;
 }
 

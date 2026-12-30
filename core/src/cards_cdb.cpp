@@ -65,7 +65,7 @@ long CardDatabase::load_cdb(const std::string& path, std::string* error) {
             e.link_marker = static_cast<uint32_t>(e.defense);
             e.defense = 0;
         }
-        if (cards_.emplace(e.code, std::move(e)).second) added++;
+        if (keep(std::move(e))) added++;
     }
     sqlite3_finalize(st);
     sqlite3_close(db);

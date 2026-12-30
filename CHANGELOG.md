@@ -2,6 +2,28 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## 0.1.10
+
+### Fixed
+- Cards of a JSON card list that the engine knows by another number of the same card, one the list does not
+  have (101 cards of a list of December 2026, by their numbers from before the release) or has only
+  as an artwork (17, Monster Reborn, Harpie's Feather Duster and Mystic Tomato among them). That number
+  now has the card's data. With `defaultsVersion: 2`:
+  - such a card is in its archetype. It was in none, so its own effects and those of other cards that ask
+    for the archetype passed it by (77 cards);
+  - it can be declared by `announceCard`, by that number (`query` `card` gives it as `alias`), and all its
+    numbers are the declared card;
+  - a card whose number from before the release is always treated as another card is treated so as well
+    (Marincess Blue Crystal Heart, Salamangreat Shrine).
+
+  Without it, or with 1, a duel knows the cards as before, so a duel recorded with an older version plays
+  again as it was. A duel recorded by 0.1.9 with 2 can go another way when it has one of these cards.
+- A card database loaded after the list replaces such an entry with its own.
+
+### Added
+- C++: `CardEntry::added` and `CardEntry::former_alias`.
+- Golden scenario `otherNumbers`.
+
 ## 0.1.9
 
 ### Added

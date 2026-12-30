@@ -784,6 +784,31 @@ scenarios.trapMonsterCardList = async (out) => {
   b.close();
 };
 
+// Cards the engine knows by a number that the list has only as an artwork (Monster Reborn) or not at
+// all (Amazoness Dramatic Rescue): with `defaultsVersion: 2` they have their archetype and can be declared.
+scenarios.otherNumbers = async (out) => {
+  const b = startBridge(null, { data: ['--cards-json', path.join(here, '../fixtures/aliases.json'), ...cardList.data.slice(2)] });
+  await b.readyP;
+  const hand = (codes) => codes.map((code, seq) => ({ code, loc: 2, seq, pos: 10 }));
+  const elves = Array(5).fill(69140098);
+  for (const defaultsVersion of [1, 2]) {
+    const start = async (mine, theirs, main) => (await b.call('init', { responder: { holdKinds: ['announceCard'], defaultsVersion }, players: [{ startingHand: 0, board: mine, main }, { startingHand: 0, board: hand(theirs), main: elves }] })).state;
+    let st = await start(hand([57312333]), [], [...elves, 5059914]);
+    out.push({ defaultsVersion, amazonessCall: st.pending.activatable.map((c) => c.code) });
+    for (const name of [83764718, 101403074, 5059914]) {
+      st = await start([{ code: 15800838, loc: 8, seq: 0, pos: 10 }, ...hand([69140098])], [83764719, 69140098, 83764718, 5059914], elves);
+      st = (await b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((c) => c.code === 15800838) }, hints: { hold: [0] } })).state;
+      const fit = (await b.call('query', { name: 'declarable', args: { codes: [83764719, 83764718, 5059914, 101403074, 30933452, 100460029, 69140098] } })).value;
+      let refused;
+      try { st = (await b.call('respond', { answer: { code: name } })).state; } catch (e) { refused = e.code; }
+      for (let i = 0; !refused && i < 10 && st.pending.kind === 'chain'; i++) st = (await b.call('respond', { answer: { index: -1 } })).state;
+      const { players } = await b.call('snapshot');
+      out.push({ name, fit, refused, pending: st.pending.kind, theirHand: players[1].hand.map((c) => c.code), theirGrave: players[1].grave.map((c) => c.code) });
+    }
+  }
+  b.close();
+};
+
 // Creature Swap with one Gemini Elf on each side: only `owner` tells that they changed places.
 scenarios.snapshotOwner = async (out) => {
   const b = startBridge();

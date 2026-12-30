@@ -221,13 +221,22 @@ const std::vector<std::string>& default_preload_scripts() {
     return FILES;
 }
 
+const CardEntry* Session::card_of(uint32_t code) const {
+    const CardEntry* e = cards_ ? cards_->find(code) : nullptr;
+    return e && e->added && responder_.defaults_version < 2 ? nullptr : e;
+}
+
+uint32_t Session::alias_of(const CardEntry& e) const {
+    return e.former_alias && responder_.defaults_version < 2 ? e.former_alias : e.alias;
+}
+
 void Session::read_card(uint32_t code, void* out_ptr) const {
     auto* out = static_cast<OCG_CardData*>(out_ptr);
     std::memset(out, 0, sizeof(*out));
     out->code = code;
-    const CardEntry* e = cards_ ? cards_->find(code) : nullptr;
+    const CardEntry* e = card_of(code);
     if (!e) return;
-    out->alias = e->alias;
+    out->alias = alias_of(*e);
     // A null-terminated uint16_t array, read by the engine within this call.
     static thread_local uint16_t setcode_buf[5];
     if (!e->setcodes.empty()) {
@@ -277,9 +286,10 @@ int Session::read_script(void* duel, const char* name) {
     // loaded under the requested name, so the effects bind to this code.
     unsigned code = 0;
     if (cards_ && std::sscanf(name, "c%u", &code) == 1) {
-        const CardEntry* e = cards_->find(code);
-        if (e && e->alias && e->alias != code) {
-            if (load_script_file(duel, "c" + std::to_string(e->alias) + ".lua", name)) return 1;
+        const CardEntry* e = card_of(code);
+        const uint32_t other = !e ? 0 : e->former_alias ? e->former_alias : e->alias;
+        if (other && other != code) {
+            if (load_script_file(duel, "c" + std::to_string(other) + ".lua", name)) return 1;
         }
         // The other way round: a card listed under a reprint code whose script
         // is under one of its artwork codes.
@@ -405,7 +415,7 @@ void Session::start(const DuelSetup& setup) {
             ci.team = team; ci.duelist = 0;
             ci.code = p.main[static_cast<size_t>(i)];
             ci.con = team; ci.loc = LOCATION_DECK; ci.seq = 0; ci.pos = POS_FACEDOWN_DEFENSE;
-            if (!cards_ || !cards_->find(ci.code)) ++unknown;
+            if (!card_of(ci.code)) ++unknown;
             OCG_DuelNewCard(duel, &ci);
         }
         if (unknown > 0)

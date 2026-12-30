@@ -84,7 +84,7 @@ Any request may carry `"session": "<id>"` to address a fork (see `fork`).
 
 ```json
 {"id":1,"type":"hello"}
-{"id":1,"ok":true,"result":{"cards":14759,"cdb":true,"fork":false,"pid":4242,"protocol":1,"queries":["card","chain","declarable","fieldCard"],"version":"0.1.9","defaultsVersion":2}}
+{"id":1,"ok":true,"result":{"cards":14759,"cdb":true,"fork":false,"pid":4242,"protocol":1,"queries":["card","chain","declarable","fieldCard"],"version":"0.1.10","defaultsVersion":2}}
 ```
 
 `cdb`: .cdb databases are supported (built with SQLite). `cards`: cards loaded. `fork`: this
@@ -109,6 +109,9 @@ Sources add up; a card already loaded keeps its first entry. The JSON source rea
 to the original). The supplement adds real setcodes, aliases, token entries, the stats of Traps
 that become monsters and type bits the list lacks; without a setcodes entry for a card, its
 `archetype` name is matched against the scripts' `SET_*` constants (an empty entry: no archetype).
+When the supplement's alias of a listed card is another number of the same card (one from before its
+release, or one of its artworks), that number gets the card's data too, and counts in `added` and `cards`:
+the engine takes a card's name and archetypes from there. Duels with `defaultsVersion` 1 do not see it.
 
 ### `init`
 
@@ -327,6 +330,8 @@ number the server does not know is a `bad_request`. What is different with 2:
   list counts. Cards in the other player's hand go by place, as the player may not know them.
 - `sortCard`: the cards of a Deck are put in the order of their codes, the lowest first (at the top of the
   Deck, or first of those at its bottom), copies as above.
+- Cards that the engine knows by a number the card list lacks (see `loadCards`) have their archetypes and can
+  be declared, since 0.1.10.
 - An answer to `announceCard` (from `respond`, `encode`, an ask or `defaults`; also as `raw`) has to fit the
   filter and be a known card. Else it is an `illegal_answer` and the prompt stays open. Version 1 passes
   every number on, and the engine takes some that are no card.
