@@ -1492,6 +1492,9 @@ scenarios.orderDecks = async (out) => {
   const now = await whole(b);
   out.push({ result, order: now[1], inOrder: same(now[1], want[0]), otherDeck: same(now[2], start[2]), theRest: same([now[0], now[3]], [start[0], start[3]]), events: results.length });
   out.push({ both: await begin(orders), inOrder: same((await whole(b)).slice(1, 3), want), none: await b.call('orderDecks', { decks: [null, null] }), still: same((await whole(b)).slice(1, 3), want) });
+  await begin();
+  out.push({ onlyPlayer1: await b.call('orderDecks', { decks: [null, orders[1]] }), inOrder: same((await whole(b)).slice(1, 3), [ten, want[1]]) });
+  await begin([orders[0], null]);
   // Twice: the second order goes by the places after the first.
   await b.call('orderDecks', { decks: [orders[0], null] });
   out.push({ twice: same(await deckOf(b, 0), inOrder(want[0], orders[0])) });
@@ -1538,6 +1541,23 @@ scenarios.orderDecks = async (out) => {
   const inFork = await b.call('orderDecks', { decks: orders }, f);
   const batch = await b.call('batch', { requests: [{ type: 'orderDecks', decks: orders }, { type: 'query', name: 'fieldCard', args: { ctrl: 0, loc: 1, seq: 9 } }] });
   out.push({ inFork, order: same(await deckOf(b, 0, f), want[0]), batch: batch.results[0], top: batch.results[1].result.value.code === want[0][0] });
+
+  // The queues of `take` keep what they hold: as in a fork made before the request.
+  await b.call('init', { ...setup, recordMessages: true });
+  await use(b, 55144522);
+  await use(b, 85087012);
+  const kept = (await b.call('fork')).session;
+  await b.call('orderDecks', { decks: [shuffled((await deckOf(b, 0)).length, 3), orders[1]] });
+  const queues = await b.call('take');
+  out.push({ activations: queues.activations.map((c) => c.code), messages: queues.messages.length > 0, queues: same(queues, await b.call('take', {}, kept)) });
+
+  // After the end of the duel only the order changes.
+  st = (await b.call('init', { seed: 2, players: [{ startingHand: 0, main: ten }, { startingHand: 0, main: [] }] })).state;
+  for (let i = 0; i < 20 && !st.ended; i++) st = (await b.call('respond', { answer: st.pending.kind === 'idle' ? { action: 'end' } : { index: -1 } })).state;
+  const over = await whole(b);
+  const late = await b.call('orderDecks', { decks: [orders[0], null] });
+  const overNow = await whole(b);
+  out.push({ ended: st.ended, winner: st.winner, late, inOrder: same(overNow[1], want[0]), theRest: same([overNow[0], ...overNow.slice(2)], [over[0], ...over.slice(2)]) });
 
   // A Main Phase prompt that lists monsters in the Deck: it says where each one is now, and an answer
   // means the same card.

@@ -489,11 +489,17 @@ No message or event is sent, and no random number is used: later coins, dice and
 numbers as without it. At an `idle` prompt that lists monsters in the Deck (`spSummon`), the `seq` in the
 list, and in `raw`, is the new one: read `state` again.
 
+That goes for `deckTop` too: when a Deck is turned over (Convulsion of Nature), or a face-up card comes
+to the top, no message tells the new top card. The caller shows it: `query` `fieldCard` with `loc` 1 and
+`seq` `n - 1`, in a Deck of `n` cards.
+
 It is possible at the prompts where `fork` takes `decks`, and refused at the others (error `orderDecks`:
 in the middle of an effect, or at a prompt that lists a card of that Deck). An order that is not right is
 a `bad_request`. After an error nothing has changed, in the other player's Deck neither. An order goes by
 the cards' places at that moment, so a duel is played again from its requests with each `orderDecks` at
 the same point between them.
+
+After the end of the duel the request is still accepted, and changes only the order of the Decks.
 
 ### `fork`
 
