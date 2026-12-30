@@ -152,6 +152,56 @@ test('a detached fork outlives the fork it was made from', { skip }, async () =>
   }
 });
 
+test('a fork with other random numbers and its Decks in another order', { skip }, async () => {
+  const b = await start();
+  try {
+    await b.init(duel());
+    const n = (await b.snapshot())[0].deckCount;
+    const top = (d: { query: typeof b.query }, seq: number) => d.query<{ code: number }>('fieldCard', { ctrl: 0, loc: 1, seq });
+    // The bottom card on top, the others as they are.
+    const f = await b.fork({ seed: 7, decks: [[0, ...Array.from({ length: n - 1 }, (_, i) => n - 1 - i)], null] });
+    assert.equal((await top(f, n - 1)).code, (await top(b, 0)).code);
+    assert.equal((await top(f, n - 2)).code, (await top(b, n - 1)).code);
+    await assert.rejects(b.fork({ decks: [[0], null] }), (e: unknown) => e instanceof BridgeError && e.code === 'bad_request');
+    await f.destroy();
+  } finally {
+    b.close();
+  }
+});
+
+test('the Decks of the duel itself in another order', { skip }, async () => {
+  const b = await start();
+  try {
+    await b.init(duel());
+    const n = (await b.snapshot())[0].deckCount;
+    const at = (seq: number) => b.query<{ code: number }>('fieldCard', { ctrl: 0, loc: 1, seq });
+    const [bottom, top] = [(await at(0)).code, (await at(n - 1)).code];
+    await b.orderDecks([[0, ...Array.from({ length: n - 1 }, (_, i) => n - 1 - i)], null]);
+    assert.deepEqual([(await at(n - 1)).code, (await at(n - 2)).code], [bottom, top]);
+    await assert.rejects(b.orderDecks([[0], null]), (e: unknown) => e instanceof BridgeError && e.code === 'bad_request');
+  } finally {
+    b.close();
+  }
+});
+
+test('a fork with another card in the other player\'s hand', { skip }, async () => {
+  const b = await start();
+  try {
+    const st = await b.init(duel());
+    const ctrl = 1 - st.pending!.player;
+    const hand = async (d: { snapshot: typeof b.snapshot }) => (await d.snapshot())[ctrl].hand.map((c) => c!.code);
+    const { code } = await b.query<{ code: number }>('fieldCard', { ctrl, loc: 1, seq: 0 });
+    const before = await hand(b);
+    const f = await b.fork({ cards: [{ ctrl, loc: 2, seq: 0, code }] });
+    assert.deepEqual(await hand(f), [code, ...before.slice(1)]);
+    assert.deepEqual(await hand(b), before);
+    await assert.rejects(b.fork({ cards: [{ ctrl, loc: 2, seq: 60, code }] }), (e: unknown) => e instanceof BridgeError && e.code === 'bad_request');
+    await f.destroy();
+  } finally {
+    b.close();
+  }
+});
+
 test('asks go to onAsk', { skip }, async () => {
   const asks: AskRequest[] = [];
   const b = await start({

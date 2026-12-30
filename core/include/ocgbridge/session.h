@@ -181,6 +181,19 @@ using MessageFilter = std::function<FilterResult(Session&, const EngineMessage&)
 // for bad arguments.
 using QueryHandler = std::function<json(Session&, const json& args)>;
 
+// New Main Deck orders, one per player (nullopt: that Deck stays as it is): the
+// cards by their current place (seq) in draw order, the first is drawn first.
+using DeckOrders = std::array<std::optional<std::vector<uint64_t>>, 2>;
+
+// The card for a place of a player's hand (loc LOCATION_HAND) or of the player's
+// Set cards (LOCATION_MZONE, LOCATION_SZONE; the Field Zone is seq 5 of the latter).
+struct PlaceCard {
+    uint8_t ctrl;
+    uint8_t loc;
+    uint32_t seq;
+    uint32_t code;
+};
+
 class Session {
 public:
     Session(const CardDatabase* cards, std::string scripts_path);
@@ -238,6 +251,25 @@ public:
     // prompt not answered. With `answer_first`, auto-answers before the first
     // process() (and stops when that fails). Returns the last answer's status.
     AnswerStatus advance(int max_iter, const Hints& hints, bool answer_first = false, std::vector<Answered>* log = nullptr);
+
+    // ── Another course (a copy of a duel, e.g. a fork) ──
+    // The duel's random numbers (coins, dice, shuffles) start again from `seed`
+    // (not four zeros: the first random number would never end).
+    void reseed(const std::array<uint64_t, 4>& seed);
+    // Puts the Main Decks in these orders, as if they had just been shuffled so;
+    // no message is sent. Throws, with nothing changed, std::invalid_argument
+    // when an order does not name each card of the Deck once, and
+    // std::runtime_error when the Deck cannot be shuffled now: a card's script
+    // is in the middle of its effect, or the pending prompt lists a card of it.
+    void check_deck_orders(const DeckOrders& orders) const;
+    void set_deck_orders(const DeckOrders& orders);
+    // Puts these cards in these places of the player who is not asked now, by an
+    // exchange with the player's Main Deck and among the places given. What
+    // belongs to the place stays there (position, the turn it was Set). No
+    // message is sent. Throws, with nothing changed, std::invalid_argument for a
+    // place or card that cannot be, std::runtime_error when it cannot be now.
+    void check_places(const std::vector<PlaceCard>& places) const;
+    void set_places(const std::vector<PlaceCard>& places);
 
     // ── State ──
     // The last prompt message the engine sent (0 before the first): it stays

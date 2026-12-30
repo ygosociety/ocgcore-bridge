@@ -1,0 +1,10 @@
+{"made":{"applied":["decks"],"session":"1"},"asGiven":true,"order":[423705,89631139,70781052,26202165,2460565,69140098,5053103,40640057,6480253,46986414],"inOrder":true,"duel":true}
+{"one":true,"none":true}
+{"drawn":[423705,89631139],"first":true,"opponent":true,"left":true}
+{"milled":true,"left":true}
+{"onTop":55144522,"under":true,"gone":true}
+{"found":423705,"inDeck":false,"sameCards":true,"shuffled":[5053103,40640057,6480253,89631139,26202165,70781052,46986414,69140098,2460565]}
+{"taken":423705,"above":true,"bottom":[70781052,89631139],"theOthers":true}
+{"nested":{"applied":["decks"],"session":"1/5"},"detached":{"applied":["decks"],"detached":true,"session":"4"},"order":true,"above":true}
+{"untouched":true}
+{"small":["decks","seed"],"drawn":[5053103],"left":[],"refused":["bad_request","bad_request","bad_request"]}

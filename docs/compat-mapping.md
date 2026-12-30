@@ -22,6 +22,7 @@ were no differences.
 |---|---|
 | two decks, Main Deck in a fixed order | `init.players[i].main` (index 0 is drawn first), `shuffleDecks: false` (the default) |
 | decks shuffled from a seed | `shuffleDecks: true`, `seed` |
+| a Deck shuffled by the caller during the duel | `orderDecks { decks }` |
 | shuffles during the duel leave the Deck order alone (replays, tests) | `pseudoShuffle: true` |
 | the engine's random numbers from your seed | `seed`: one 64-bit integer (SplitMix64-expanded) or the four words |
 | LP, opening hand, draws per turn | `players[i].lp`, `startingHand`, `drawPerTurn` |
@@ -98,6 +99,8 @@ integration never asked it otherwise.
 |---|---|
 | try a line of play without moving the real duel | `fork`, then the same requests with `session`, then `destroy` |
 | a fork of a fork | `fork { session }` (ids `"<parent>/<child>"`) |
+| a fork with other random numbers, or the Main Decks in another order | `fork { seed, decks }` |
+| a fork with other cards in the other player's hand and Set cards | `fork { cards }` |
 | field snapshots at the start of chains, inside a fork | `fork { chainStartSnapshots: true }` |
 
 A fork copies the whole process at that moment (the duel, the scripts' Lua states, the queues, the

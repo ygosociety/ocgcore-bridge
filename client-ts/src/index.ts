@@ -4,7 +4,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import { createInterface } from 'readline';
 import type {
-  Answer, AskRequest, DuelState, EngineEvent, Hello, Hints, InitOptions, PlayerSnapshot, Prompt, PromptContext, QueueName, Queues,
+  Answer, AskRequest, DeckOrders, DuelState, EngineEvent, ForkOptions, Hello, Hints, InitOptions, PlayerSnapshot, Prompt, PromptContext, QueueName, Queues,
   StepResult,
 } from './types';
 
@@ -124,15 +124,24 @@ export class Duel {
   async query<T = unknown>(name: string, args: object = {}): Promise<T> {
     return (await this.call<{ value: T }>('query', { name, args })).value;
   }
+  /** Puts this duel's Main Decks in another order. Throws, with nothing changed, when that is not possible now. */
+  async orderDecks(decks: DeckOrders): Promise<void> { await this.call('orderDecks', { decks }); }
   /**
    * A copy of this duel in a new process (asks are off in forks: their prompts take the defaults).
    * `detach`: the copy is a session of the bridge process itself, not of this fork: its requests
    * go to it directly and it lives on when this fork is destroyed.
+   * `seed`, `decks` and `cards`: other random numbers, the Main Decks in another order, other cards in
+   * a hand and in Set places. Throws when the bridge does not know them (up to 0.1.7).
    */
-  async fork(opts: { chainStartSnapshots?: boolean; detach?: boolean } = {}): Promise<Duel> {
-    const { session, detached } = await this.call<{ session: string; detached?: boolean }>('fork', opts);
-    if (detached) return new Duel(this.bridge, session);
-    return new Duel(this.bridge, this.session ? `${this.session}/${session.split('/').pop()}` : session);
+  async fork(opts: ForkOptions = {}): Promise<Duel> {
+    const { session, detached, applied = [] } = await this.call<{ session: string; detached?: boolean; applied?: string[] }>('fork', opts);
+    const fork = new Duel(this.bridge, detached || !this.session ? session : `${this.session}/${session.split('/').pop()}`);
+    const given = { seed: opts.seed != null, decks: opts.decks?.some(Boolean), cards: opts.cards?.length };
+    if (Object.entries(given).some(([name, on]) => on && !applied.includes(name))) {
+      await fork.destroy();
+      throw new BridgeError('fork', 'this bridge does not know the fork options seed, decks and cards');
+    }
+    return fork;
   }
   /**
    * Several requests in one round trip, run in order as if sent one by one

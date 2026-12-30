@@ -1,0 +1,9 @@
+{"asked":[{"code":44095762,"loc":8,"seq":0}],"noted":"fork: card 5053103 answers to an event that can be answered now","other":"ok"}
+{"exchanged":false,"grave":[85852291],"szone":0}
+{"exchanged":true,"grave":[32807846],"szone":0}
+{"canUse":{"stayed":false,"moved":true}}
+{"hand":[89631139],"place":["13039848 1","13039848 2","13039848 3"]}
+{"leaves":[46986414],"had":[5053103]}
+{"given":{"more":[1,0],"fewer":[],"duel":[1]}}
+{"kind":"chain","tied":"fork: the card at ctrl 1, loc 8, seq 2 is in a chain or an attack","free":"ok"}
+{"start":["ok","ok"],"applied":"fork: the card at ctrl 1, loc 2, seq 0 has an effect applied to it","other":"ok","given":"fork: the card at ctrl 1, loc 4, seq 0 belongs to the other player","comes":"fork: card 26202165 has an effect applied to it"}

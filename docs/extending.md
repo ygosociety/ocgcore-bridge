@@ -197,3 +197,9 @@ use) must be filled in `setup`, not later.
 Everything above also works without the protocol: `libocgbridge` alone is a C++ library (`Session`,
 `encode_answer`, `decode_message`). Link `ocgbridge`, create a `CardDatabase` and a `Session`, and
 drive the duel with `start`, `submit`, `process` and `advance`.
+
+In a copy of a duel (a process you forked), `Session::reseed` starts its random numbers again from a seed
+`Session::set_deck_orders` puts its Main Decks in another order and `Session::set_places` exchanges cards
+of a hand and Set cards with the Main Deck, as the protocol's `fork` does with `seed`, `decks` and `cards`
+([protocol.md](protocol.md#seed-and-decks) says when that is possible). `Session::set_deck_orders` is
+also for the duel itself (`orderDecks`).

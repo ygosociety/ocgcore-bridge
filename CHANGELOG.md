@@ -2,6 +2,25 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## 0.1.8
+
+### Added
+- `fork { seed, decks }`: the fork's random numbers start from another seed, and its Main Decks are in
+  another order. The reply's `applied` lists the options used. C++: `Session::reseed`,
+  `Session::check_deck_orders`, `Session::set_deck_orders`.
+- `fork { cards }`: other cards in the hand and the Set cards of the player who is not asked now, by an
+  exchange with that player's Main Deck. C++: `PlaceCard`, `Session::check_places`, `Session::set_places`.
+- `orderDecks { decks }`: the Main Decks of the duel itself (or of a session) in another order, for a
+  shuffle done outside the engine. No random number is used.
+- Client: `fork({ seed, decks, cards })`; it throws when the bridge is too old to know them.
+  `orderDecks(decks)`.
+- Golden scenarios `forkDecks`, `forkDecksPlay`, `forkDecksPrompts`, `forkDecksRewind`, `forkSeed`,
+  `forkBadOptions`, `forkCards`, `forkCardsEffects`, `forkCardsPlay`,
+  `forkCardsRefused`, `forkCardsWindows`, `orderDecks`, `orderDecksPlay` and `orderDecksRefused`.
+
+### Fixed
+- `fork` with a value of the wrong type (`detach: "x"`) left two file descriptors open.
+
 ## 0.1.7
 
 ### Added

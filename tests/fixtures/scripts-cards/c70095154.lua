@@ -1,0 +1,16 @@
+-- For the golden test forkCardsEffects: it gives each Dark Magician in the hand a Quick Effect.
+local s,id=GetID()
+function s.initial_effect(c)
+	local e1=Effect.CreateEffect(c)
+	e1:SetType(EFFECT_TYPE_QUICK_O)
+	e1:SetCode(EVENT_FREE_CHAIN)
+	e1:SetRange(LOCATION_HAND)
+	e1:SetOperation(function() end)
+	local e2=Effect.CreateEffect(c)
+	e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_GRANT)
+	e2:SetRange(LOCATION_MZONE)
+	e2:SetTargetRange(LOCATION_HAND,0)
+	e2:SetTarget(function(e,c) return c:IsCode(46986414) end)
+	e2:SetLabelObject(e1)
+	c:RegisterEffect(e2)
+end

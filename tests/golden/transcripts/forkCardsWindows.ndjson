@@ -1,0 +1,3 @@
+{"name":"destroy","prompts":["chain 1 83968380","chain 0 58120309,83968380","chain 0 ","chain 1 ","idle 0 ","chain 1 ","chain 1 ","chain 0 ","idle 1 ","chain 0 "],"same":true}
+{"name":"attack","prompts":["chain 0 ","chain 1 ","chain 0 ","chain 1 ","chain 0 ","chain 1 ","chain 0 ","chain 1 ","chain 0 ","chain 1 ","chain 0 ","chain 1 ","chain 0 ","chain 1 ","battle 0 ","chain 1 ","chain 1 ","chain 1 ","chain 0 ","idle 1 ","chain 0 "],"same":true}
+{"name":"flip","prompts":["chain 1 ","chain 1 ","chain 0 ","idle 1 91107093","chain 0 ","chain 1 ","chain 1 ","chain 0 ","idle 1 ","chain 0 "],"same":true}

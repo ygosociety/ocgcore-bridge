@@ -295,13 +295,32 @@ long Server::load_cards(const json& msg) {
 // between. Forks ignore SIGCHLD, so a detached copy never waits to be reaped.
 // With `detach` and `rewind`, the copy keeps the detached forks made of it as
 // saved states instead of processes (rewind_loop, relay).
+// `cards`, `decks` and `seed` are checked here, before there is a copy, and applied in it.
 json Server::do_fork(const json& msg) {
-    int sv[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) throw Error("fork", std::strerror(errno));
     const bool child_asks = false; // a fork's prompts take the defaults
     const bool snapshots = msg.value("chainStartSnapshots", false);
     const bool detach = msg.value("detach", false);
     const bool rewind = detach && !is_fork_ && may_rewind_ && heap::begin() && msg.value("rewind", false);
+    const auto seed = protocol::parse_seed(msg);
+    const DeckOrders decks = protocol::parse_deck_orders(msg);
+    const auto places = protocol::parse_places(msg);
+    json applied = json::array();
+    if (!places.empty()) applied.push_back("cards");
+    if (decks[0] || decks[1]) applied.push_back("decks");
+    if (seed) applied.push_back("seed");
+    if (!applied.empty() && !session_.active()) throw Error("no_duel", "cards, decks and seed need a duel: send init first");
+    // The generator never leaves this state: the first random number would not end.
+    if (seed && *seed == std::array<uint64_t, 4>{}) throw Error("bad_request", "seed words must not all be 0");
+    try {
+        if (!places.empty()) session_.check_places(places);
+        if (decks[0] || decks[1]) session_.check_deck_orders(decks);
+    } catch (const std::invalid_argument& e) {
+        throw Error("bad_request", e.what());
+    } catch (const std::runtime_error& e) {
+        throw Error("fork", e.what());
+    }
+    int sv[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) throw Error("fork", std::strerror(errno));
     std::fflush(stderr);
     const pid_t pid = fork();
     if (pid < 0) {
@@ -337,12 +356,18 @@ json Server::do_fork(const json& msg) {
         sigaction(SIGCHLD, &sa, nullptr);
         session_.set_chain_start_snapshots(snapshots);
         if (!asks_) session_.set_ask_hook(nullptr);
+        if (seed) session_.reseed(*seed);
+        if (!places.empty()) session_.set_places(places);
+        if (decks[0] || decks[1]) session_.set_deck_orders(decks);
         return nullptr; // the new fork answers nothing: its parent replied for it
     }
     close(sv[1]);
+    json out = json::object();
+    if (detach) out["detached"] = true;
+    if (!applied.empty()) out["applied"] = applied;
     if (detach && is_fork_) {
         pass_fd_ = sv[0];
-        return {{"detached", true}};
+        return out;
     }
     auto channel = std::make_shared<Channel>();
     channel->pid = pid;
@@ -359,8 +384,7 @@ json Server::do_fork(const json& msg) {
         }
         channel->rewind = may_rewind_ = started == "1";
     }
-    json out = {{"session", adopt(std::move(channel), 0)}};
-    if (detach) out["detached"] = true;
+    out["session"] = adopt(std::move(channel), 0);
     return out;
 }
 
@@ -520,7 +544,8 @@ std::string Server::relay(const std::string& session, json msg) {
             return json{{"id", msg.value("id", json())}, {"ok", true}, {"result", json::object()}}.dump();
         }
         if (msg.value("type", "") == "fork") {
-            if (slash != std::string::npos || !msg.value("detach", false) || msg.value("chainStartSnapshots", false))
+            const auto given = [&](const char* option) { return msg.contains(option) && !msg[option].is_null(); };
+            if (slash != std::string::npos || !msg.value("detach", false) || msg.value("chainStartSnapshots", false) || given("seed") || given("decks") || given("cards"))
                 throw Error("fork", "a fork made with rewind takes detached forks only, without options");
             const long state = channel->next_state++;
             channel->orders += "+" + std::to_string(state) + " " + std::to_string(it->second.state) + "\n";
@@ -714,6 +739,20 @@ json Server::dispatch(const std::string& type, const json& msg) {
             else throw Error("bad_request", "unknown queue: " + q.dump());
         }
         return out;
+    }
+    if (type == "orderDecks") {
+        const DeckOrders decks = protocol::parse_deck_orders(msg);
+        if (!msg.contains("decks") || msg["decks"].is_null()) throw Error("bad_request", "orderDecks needs decks");
+        json applied = json::array();
+        if (decks[0] || decks[1]) applied.push_back("decks");
+        try {
+            session_.set_deck_orders(decks);
+        } catch (const std::invalid_argument& e) {
+            throw Error("bad_request", e.what());
+        } catch (const std::runtime_error& e) {
+            throw Error("orderDecks", e.what());
+        }
+        return {{"applied", applied}};
     }
     if (type == "fork") return do_fork(msg);
     if (type == "destroy") {
