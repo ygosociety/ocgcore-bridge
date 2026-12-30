@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
-## Unreleased
+## 0.1.9
 
 ### Added
 - `init.responder.defaultsVersion: 2`: default answers that do not depend on the order of a Deck or on
