@@ -12,8 +12,8 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
   exchange with that player's Main Deck. C++: `PlaceCard`, `Session::check_places`, `Session::set_places`.
 - Client: `fork({ seed, decks, cards })`; it throws when the bridge is too old to know them.
 - Golden scenarios `forkDecks`, `forkDecksPlay`, `forkDecksPrompts`, `forkDecksRewind`, `forkSeed`,
-  `forkBadOptions`, `forkCards`, `forkCardsEffects`, `forkCardsPlay` and
-  `forkCardsRefused`.
+  `forkBadOptions`, `forkCards`, `forkCardsEffects`, `forkCardsPlay`,
+  `forkCardsRefused` and `forkCardsWindows`.
 
 ### Fixed
 - `fork` with a value of the wrong type (`detach: "x"`) left two file descriptors open.

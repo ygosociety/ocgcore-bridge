@@ -561,9 +561,9 @@ in the places given is taken first, then the one nearest the bottom of the Deck.
 given, or that has that card already, does not change.
 
 A card is in its new place as if it had been there all along: it has its own effects, and no use of them
-is counted. The place keeps its position, the turn the card was Set or drawn, and what the event that
-can be answered now says of it ("a card was Set"). What was counted before (the Normal Summon of the
-turn, the names activated) stays. No message or event is sent.
+is counted. The place keeps its position, the turn the card was Set or drawn, and what the chain and the
+event that can be answered now say of it ("a card was Set", "this link will destroy it"). What was
+counted before (the Normal Summon of the turn, the names activated) stays. No message or event is sent.
 
 With other options: `cards` first, then `decks` (its `seq` numbers mean the Deck after the exchange),
 and `seed` for what comes after. It goes with `detach`, with `rewind: true` and in a fork of an ordinary
@@ -583,11 +583,21 @@ ordinary fork without it in `applied`.
 - a place of the player who is asked: the prompt was made from those cards;
 - a card that has to move and is more than a face-down card in its place: it is face-up or revealed,
   belongs to the other player, is not a Main Deck card, has counters, is equipped, a target, attacked, or
-  a link of the chain, is remembered by an effect, or has an effect applied to it (also one that was
-  added to it, such as "cannot be activated this turn");
-- a card in the hand with an effect that the engine notes when its event happens (a mandatory one, or
-  "when ... you can" as a Quick Effect), while that event can be answered. Optional triggers in the hand
-  and all other effects are looked at when the player is asked.
+  tied to a link of the chain, is remembered by an effect, or has an effect applied to it (such as "cannot
+  be activated this turn"; not one that a card on the field gives to all such cards);
+- the card for a place in the hand has an effect that the engine notes when its event happens (a
+  mandatory one, or "when ... you can" as a Quick Effect), while that event can be answered. Optional
+  triggers in the hand and all other effects are looked at when the player is asked.
+
+A place that has the card already is never refused, and some refusals depend on the card that is there. So
+for a caller that draws the cards at random, as a player who does not know them would:
+
+- give all the unknown places in one request, with codes from all the cards unknown to that player (those
+  places and the Main Deck);
+- leave out the places whose card the player knows;
+- when a place is refused, leave it out (it keeps its card) or give up that draw: do not draw again until
+  one is accepted, as the cards that are there would then come up too often;
+- do not use the text of the error as information about the game.
 
 The prompt that is open is not made again. Its player's choices do not depend on what the other
 player's face-down cards are, but a card's own script could make them so. A script that remembers a card

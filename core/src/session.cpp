@@ -81,7 +81,8 @@ std::array<event_list*, 4> open_events(processor& core) {
 
 // Why a card cannot change places with another now: nullptr when it can. An exchange
 // is right for a card on which nothing in the duel depends but the place it is in.
-const char* bound(duel& d, card* c) {
+// `coming`: it is the card that takes a place, not only one that leaves it.
+const char* bound(duel& d, card* c, bool coming) {
     auto& core = d.game_field->core;
     if (c->owner != c->current.controler) return "belongs to the other player";
     if (c->is_position(POS_FACEUP) || c->is_affected_by_effect(EFFECT_PUBLIC)) return "is face-up";
@@ -91,18 +92,24 @@ const char* bound(duel& d, card* c) {
         || !c->effect_target_owner.empty() || !c->effect_target_cards.empty() || !c->attacked_cards.empty() || !c->battled_cards.empty())
         return "is tied to another card or has counters";
     if (c->is_status(STATUS_EFFECT_REPLACED)) return "has an effect applied to it";
+    const auto granted = [&](const effect* e) { // set_places gives and takes these again
+        for (const auto& [grant, gains] : d.game_field->effects.grant_effect.sorted)
+            if (const auto g = gains->find(c); g != gains->end() && g->second == e) return true;
+        return false;
+    };
     for (const auto& [e, it] : c->indexer)
-        if (!e->is_flag(EFFECT_FLAG_INITIAL) || e->owner != c || e->copy_id) return "has an effect applied to it";
-    // Links and triggers are tied to their cards. An optional trigger in the hand is
-    // looked at again when its player is asked: the engine expects cards to come and go.
+        if (!granted(e) && (!e->is_flag(EFFECT_FLAG_INITIAL) || e->owner != c || e->copy_id)) return "has an effect applied to it";
+    // Links and triggers are tied to their cards. Those in the hand end when the card
+    // leaves; an optional one is also looked at again when its player is asked.
+    constexpr uint32_t noted = EFFECT_TYPE_TRIGGER_F | EFFECT_TYPE_QUICK_F;
     const auto in_hand = [](const effect* e, uint32_t type) { return (e->type & type) && (e->range & LOCATION_HAND); };
     for (const auto& [e, id] : c->relate_effect)
-        if (e->get_handler() != c || !in_hand(e, EFFECT_TYPE_TRIGGER_O)) return "is in a chain or an attack";
+        if (e->get_handler() != c || !in_hand(e, EFFECT_TYPE_TRIGGER_O | (coming ? 0 : noted))) return "is in a chain or an attack";
     // Other effects are noted for the cards that are there when their event happens.
-    for (const auto* events : open_events(core))
+    if (coming) for (const auto* events : open_events(core))
         for (const auto& ev : *events)
             for (const auto& [code, e] : c->field_effect)
-                if (code == ev.event_code && (in_hand(e, EFFECT_TYPE_TRIGGER_F | EFFECT_TYPE_QUICK_F) || (in_hand(e, EFFECT_TYPE_QUICK_O) && e->is_flag(EFFECT_FLAG_DELAY))))
+                if (code == ev.event_code && (in_hand(e, noted) || (in_hand(e, EFFECT_TYPE_QUICK_O) && e->is_flag(EFFECT_FLAG_DELAY))))
                     return "answers to an event that can be answered now";
     const auto has = [&](const owned_lua<group>& g) { return g && g->has_card(c); };
     for (const auto& ch : core.current_chain)
@@ -153,11 +160,11 @@ std::vector<std::pair<card*, card*>> exchange(duel& d, const std::vector<PlaceCa
     for (size_t i = 0; i < places.size(); ++i) {
         if (seats[i].second) continue;
         const auto& p = places[i];
-        const char* why = bound(d, seats[i].first);
+        const char* why = bound(d, seats[i].first, false);
         if (why) throw std::runtime_error("the card at " + name(p) + " " + why);
         const std::string code = "card " + std::to_string(p.code);
         const auto n = std::find_if(from.begin(), from.end(), [&](card* c) {
-            return c->data.code == p.code && !placed.count(c) && !(why = bound(d, c));
+            return c->data.code == p.code && !placed.count(c) && !(why = bound(d, c, true));
         });
         if (n == from.end() && why) throw std::runtime_error(code + " " + why);
         if (n == from.end()) throw std::invalid_argument("no " + code + " left in the Main Deck and the places given, for " + name(p));
@@ -622,11 +629,15 @@ void Session::set_places(const std::vector<PlaceCard>& places) {
         n->apply_field_effect();
         n->enable_field_effect(p.status & STATUS_EFFECT_ENABLED); // Set cards wait until they are face-up
         n->reset(RESET_TODECK, RESET_EVENT); // uses counted and triggers noted, as for any card that moves
-        field.add_to_disable_check_list(n);
+        for (auto it = field.core.delayed_quick.begin(); it != field.core.delayed_quick.end();)
+            it = it->first->handler == n ? field.core.delayed_quick.erase(it) : std::next(it);
     }
-    // "A card was drawn / Set": the event is about the place too.
+    // "A card was drawn / Set", "this link will destroy it": that is about the place too.
     std::set<group*> groups;
     for (const auto* events : open_events(field.core)) for (const auto& ev : *events) if (ev.event_cards) groups.insert(ev.event_cards);
+    for (const auto& ch : field.core.current_chain)
+        for (const auto* infos : {&ch.opinfos, &ch.possibleopinfos})
+            for (const auto& [category, info] : *infos) if (info.op_cards) groups.insert(info.op_cards);
     for (group* g : groups) {
         card_set now;
         for (card* c : g->container) {
@@ -635,7 +646,6 @@ void Session::set_places(const std::vector<PlaceCard>& places) {
         }
         g->container = std::move(now);
     }
-    field.adjust_disable_check_list();
     field.adjust_grant_effect();
 }
 

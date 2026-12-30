@@ -1310,6 +1310,32 @@ scenarios.forkCardsEffects = async (out) => {
   }
   out.push({ canUse });
 
+  // What the place says of its card: drawn, in turn 2, the newest card. The card noted at the event may leave.
+  await init([{ main: ten.slice(6) }, { main: [89631139, 13039848, 46986414] }]);
+  st = await toIdle(b);
+  st = (await b.call('respond', { answer: { action: 'end' } })).state;
+  st = await pass(st, undefined, (x) => x.turn === 2 && x.pending.player === 0);
+  const asks = async (session) => { const x = await pass((await b.call('state', {}, session)).state, session, (y) => y.pending.player === 1); return x.pending.kind === 'chain' || x.pending.kind === 'idle' ? x.pending.activatable.map((a) => `${a.code} ${a.desc}`) : x.pending.kind; };
+  out.push({ hand: (await hidden(b, 1)).hand, place: await asks((await b.call('fork', { cards: [at(1, 2, 0, 13039848)] })).session) });
+  await init([{ main: [32807846, 46986414], board: hand([noted, 85852291]) }, { main: ten.slice(6), board: [{ code: sendSet, loc: 8, seq: 0, pos: 10 }] }]);
+  await toIdle(b);
+  await pass((await b.call('respond', { answer: { action: 'sset', index: 0 } })).state, undefined, asked(1, sendSet));
+  const without = (await b.call('fork', { cards: [at(0, 2, 0, 46986414)] })).session;
+  out.push({ leaves: (await hidden(b, 0, without)).hand, had: (await hidden(b, 0)).hand });
+
+  // An effect that a card on the field gives to cards in the hand goes with the place.
+  await init([{ main: ten.slice(6) }, { main: [46986414, 5318639], board: [{ code: 70095154, loc: 4, seq: 0, pos: 1 }, ...hand([89631139, 46986414])] }]);
+  await toIdle(b);
+  const inHand = async (session) => { const x = await pass((await b.call('respond', { answer: { action: 'end' } }, session)).state, session, (y) => y.turn > 1 || (y.pending.player === 1 && y.pending.activatable?.length)); return x.turn > 1 ? [] : x.pending.activatable.map((a) => a.seq); };
+  const more = (await b.call('fork', { cards: [at(1, 2, 0, 46986414)] })).session, fewer = (await b.call('fork', { cards: [at(1, 2, 1, 5318639)] })).session;
+  out.push({ given: { more: await inHand(more), fewer: await inHand(fewer), duel: await inHand() } });
+
+  // A Set card tied to a link without being its target.
+  await init([{ main: ten.slice(6), board: hand([32807846]) }, { main: [44095762, 83968380], board: [{ code: 83968380, loc: 8, seq: 2, pos: 10 }, { code: 83968380, loc: 8, seq: 3, pos: 10 }] }]);
+  await toIdle(b);
+  st = await pass((await b.call('respond', { answer: { action: 'activate', index: 0 } })).state, undefined, (x) => x.pending.player === 0 && x.chain.length === 1);
+  out.push({ kind: st.pending.kind, tied: await why([at(1, 8, 2, sendSet)]), free: await why([at(1, 8, 3, sendSet)]) });
+
   // An effect applied to a card, a card of the other player: these stay.
   await init([{ main: ten.slice(6), board: [{ code: giver, loc: 4, seq: 0, pos: 1 }, { code: 89631139, loc: 4, seq: 1, pos: 8 }] }, { main: [46986414, 46986414], board: hand([26202165, 6480253]) }]);
   await toIdle(b);
@@ -1319,6 +1345,59 @@ scenarios.forkCardsEffects = async (out) => {
   const given = (await hidden(b, 1)).mzone.findIndex(Boolean);
   out.push({ start, applied: await why([at(1, 2, 0, 46986414)]), other: await why([at(1, 2, 1, 46986414)]), given: await why([at(1, 4, given, 46986414)]), comes: await why([at(1, 2, 1, 26202165), at(1, 2, 0, 6480253)]) });
   b.close();
+};
+
+// Windows in which more depends on the place: a link that will destroy the card, an attack that goes on,
+// a Continuous Trap turned face-up. Each is compared with a duel that started with the card there.
+scenarios.forkCardsWindows = async (out) => {
+  const cases = {
+    // Heavy Storm; Starlight Road counts the cards of its player that will be destroyed.
+    destroy: { owner: 0, place: [8, 1], from: 32807846, to: 83968380, board: [{ code: 58120309, loc: 8, seq: 0, pos: 10 }, ...hand([19613556])], other: [{ code: 83968380, loc: 8, seq: 0, pos: 10 }], use: 19613556 },
+    // The attack on one Set monster while another is exchanged: no new choice of a target.
+    attack: { place: [4, 3], from: 70781052, to: 5053103, board: [{ code: 13039848, loc: 4, seq: 1, pos: 8 }], other: [{ code: 89631139, loc: 4, seq: 0, pos: 1 }], attack: 13039848 },
+    // Electromagnetic Shield destroys itself when an Attack Position monster is there.
+    flip: { place: [8, 1], from: 83968380, to: 91107093, board: [{ code: 5053103, loc: 4, seq: 1, pos: 1 }], other: [], chosen: 91107093 },
+  };
+  const hints = { hold: [0, 1], autorespond: true };
+  for (const [name, c] of Object.entries(cases)) {
+    const lines = [];
+    for (const exchanged of [true, false]) {
+      const b = startBridge();
+      await b.readyP;
+      const there = { code: exchanged ? c.from : c.to, loc: c.place[0], seq: c.place[1], pos: c.place[0] === 4 ? 8 : 10 };
+      const owner = c.owner ?? 1;
+      const players = [{ startingHand: 0, main: [exchanged ? c.to : c.from, ...ten.slice(6)], board: [...c.board, there] }, { startingHand: 0, main: ten, board: c.other }];
+      await b.call('init', { seed: 5, attackFirstTurn: true, players: owner ? players.reverse() : players });
+      let st = await toIdle(b), session;
+      const swap = async () => { if (exchanged) session = (await b.call('fork', { cards: [at(owner, ...c.place, c.to)] })).session; };
+      const go = async (answer) => { st = (await b.call('respond', { answer, hints }, session)).state; };
+      if (c.use) {
+        await go({ action: 'activate', index: st.pending.activatable.findIndex((a) => a.code === c.use) });
+        while (st.pending.player !== 1 - owner || st.pending.kind !== 'chain') { await b.call('autoAnswer', {}, session); st = (await b.call('process', {}, session)).state; }
+      }
+      if (c.attack) {
+        await go({ action: 'battle' });
+        while (st.pending.kind !== 'battle') await go({ index: -1 });
+        await go({ action: 'attack', index: 0 });
+        while (st.pending.kind === 'card') await go({ indices: [st.pending.candidates.findIndex((x) => x.code === c.attack)] });
+        while (st.pending.player !== 0) await go({ index: -1 });
+      }
+      await swap();
+      if (!c.use && !c.attack) await go({ action: 'end' });
+      const seen = [];
+      for (let i = 0; i < 30 && !st.ended && st.turn < 3; i++) {
+        const p = st.pending;
+        seen.push([p.kind, p.player, (p.activatable ?? []).map((a) => a.code).sort(), (await b.call('snapshot', {}, session)).players]);
+        const index = c.chosen ? (p.activatable ?? []).findIndex((a) => a.code === c.chosen) : -1;
+        if (p.kind === 'idle' || p.kind === 'battle') await go(index >= 0 ? { action: 'activate', index } : { action: 'end' });
+        else if (p.kind === 'chain') await go({ index });
+        else { await b.call('autoAnswer', {}, session); st = (await b.call('process', {}, session)).state; }
+      }
+      lines.push(seen);
+      b.close();
+    }
+    out.push({ name, prompts: lines[0].map(([kind, player, list]) => `${kind} ${player} ${list.join()}`), same: same(...lines) });
+  }
 };
 
 // `cards` that cannot be: an error each, no process, and the duel as before.
