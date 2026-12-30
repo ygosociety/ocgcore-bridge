@@ -309,17 +309,20 @@ export interface InitOptions {
   events?: EventOptions;
 }
 
+/**
+ * The Main Decks in another order, one per player (null: unchanged): every card of the Deck once, by its
+ * `seq` now, in draw order (the first is the top card). Not in the middle of an effect.
+ */
+export type DeckOrders = [number[] | null, number[] | null];
+
 export interface ForkOptions {
   chainStartSnapshots?: boolean;
   /** The copy is a session of the bridge process itself. */
   detach?: boolean;
   /** The fork's random numbers start from this seed (as in `init`; not four zeros). */
   seed?: InitOptions['seed'];
-  /**
-   * The fork's Main Decks in another order, one per player (null: unchanged): every card of the Deck
-   * once, by its `seq` now, in draw order (the first is the top card). Not in the middle of an effect.
-   */
-  decks?: [number[] | null, number[] | null];
+  /** The fork's Main Decks in another order. */
+  decks?: DeckOrders;
   /**
    * Other cards in the hand (`loc` 2) and the Set cards (4, 8) of the player who is not asked now, by an
    * exchange with that player's Main Deck. Done before `decks`.

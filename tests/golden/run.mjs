@@ -1468,6 +1468,189 @@ scenarios.forkBadOptions = async (out) => {
   b.close();
 };
 
+// `orderDecks`: the Decks of the duel itself in another order, for the draws, a mill and a search.
+const setup = { seed: 4, players: [
+  { startingHand: 0, main: ten, board: [...hand([55144522, 32807846, 37812118, 85852291]), { code: 85087012, loc: 4, seq: 0, pos: 1 }, { code: 3280747, loc: 8, seq: 0, pos: 10 }] },
+  { startingHand: 0, main: ten.slice(0, 7) },
+] };
+// All a duel says of itself.
+const whole = async (b, s) => [(await b.call('state', {}, s)).state, await deckOf(b, 0, s), await deckOf(b, 1, s), (await b.call('snapshot', {}, s)).players];
+scenarios.orderDecks = async (out) => {
+  const results = [];
+  const b = startBridge(null, { onEvent: (e) => { results.push(e.results ?? e.name); } });
+  await b.readyP;
+  const events = { subscribe: ['tossCoin', 'tossDice', 'shuffleDeck'] };
+  const orders = [shuffled(10, 1), shuffled(7, 2)];
+  const want = [inOrder(ten, orders[0]), inOrder(ten.slice(0, 7), orders[1])];
+  // Each part in a duel of its own; `result` is the request's.
+  const begin = async (decksGiven, session) => { await b.call('init', { ...setup, events }); results.length = 0; return decksGiven && b.call('orderDecks', { decks: decksGiven }, session); };
+  const handOf = async (player) => (await b.call('snapshot')).players[player].hand.map((c) => c.code);
+
+  await begin();
+  const start = await whole(b);
+  const result = await b.call('orderDecks', { decks: [orders[0], null] });
+  const now = await whole(b);
+  out.push({ result, order: now[1], inOrder: same(now[1], want[0]), otherDeck: same(now[2], start[2]), theRest: same([now[0], now[3]], [start[0], start[3]]), events: results.length });
+  out.push({ both: await begin(orders), inOrder: same((await whole(b)).slice(1, 3), want), none: await b.call('orderDecks', { decks: [null, null] }), still: same((await whole(b)).slice(1, 3), want) });
+  // Twice: the second order goes by the places after the first.
+  await b.call('orderDecks', { decks: [orders[0], null] });
+  out.push({ twice: same(await deckOf(b, 0), inOrder(want[0], orders[0])) });
+
+  await begin(orders);
+  await use(b, 55144522);
+  const drawn = (await handOf(0)).slice(-2);
+  let st = (await b.call('state')).state;
+  while (!st.ended && st.turn < 2) st = (await b.call('respond', { answer: st.pending.kind === 'idle' ? { action: 'end' } : { index: -1 } })).state;
+  out.push({ drawn, first: same(drawn, want[0].slice(0, 2)), opponent: same(await handOf(1), want[1].slice(0, 1)), left: same(await deckOf(b, 0), want[0].slice(2)) });
+
+  await begin(orders);
+  await use(b, 85087012);
+  out.push({ milled: same((await b.call('snapshot')).players[0].grave.map((c) => c.code), want[0].slice(0, 3)), left: same(await deckOf(b, 0), want[0].slice(3)) });
+
+  // The search lists the Deck in its new order.
+  await begin(orders);
+  st = (await b.call('state')).state;
+  const hints = { hold: [0], autorespond: true };
+  while (st.pending.kind === 'chain') st = (await b.call('respond', { answer: { index: -1 } })).state;
+  st = (await b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((a) => a.code === 32807846) }, hints })).state;
+  for (let i = 0; i < 20 && st.pending.kind !== 'card'; i++) {
+    if (st.pending.kind === 'place') { await b.call('autoAnswer'); st = (await b.call('process')).state; }
+    else st = (await b.call('respond', { answer: { index: -1 }, hints })).state;
+  }
+  const listed = st.pending.candidates;
+  await b.call('respond', { answer: { indices: [0] } });
+  out.push({ listed: listed.length, places: listed.every((c) => want[0][9 - c.seq] === c.code), found: (await handOf(0)).includes(listed[0].code), inDeck: (await deckOf(b, 0)).includes(listed[0].code) });
+
+  // The random numbers are the ones of the duel without it: the same coin and die, and a shuffle
+  // that moves the card of each place to the same place.
+  const courses = [];
+  for (const given of [null, [orders[0], null], [orders[1].concat([7, 8, 9]), orders[1]]]) {
+    await begin(given);
+    const before = await deckOf(b, 0);
+    for (const code of [37812118, 3280747, 85852291]) await use(b, code);
+    courses.push(JSON.stringify([results, (await deckOf(b, 0)).map((c) => before.indexOf(c))]));
+  }
+  out.push({ course: JSON.parse(courses[0]), same: courses.every((c) => c === courses[0]) });
+
+  // In a fork and in a batch; the duel keeps its own order.
+  await begin();
+  const f = (await b.call('fork')).session;
+  const inFork = await b.call('orderDecks', { decks: orders }, f);
+  const batch = await b.call('batch', { requests: [{ type: 'orderDecks', decks: orders }, { type: 'query', name: 'fieldCard', args: { ctrl: 0, loc: 1, seq: 9 } }] });
+  out.push({ inFork, order: same(await deckOf(b, 0, f), want[0]), batch: batch.results[0], top: batch.results[1].result.value.code === want[0][0] });
+
+  // A Main Phase prompt that lists monsters in the Deck: it says where each one is now, and an answer
+  // means the same card.
+  const wynns = [...ten.slice(0, 4), 31764353, ...ten.slice(4, 8), 4376658];
+  st = (await b.call('init', { seed: 2, players: [{ startingHand: 0, main: wynns, board: [37744402, 37744402, 759393, 759393].map((code, seq) => ({ code, loc: 4, seq, pos: 1 })) }, { startingHand: 0, main: ten }] })).state;
+  const spSummon = (x) => x.pending.spSummon.map((c) => ({ code: c.code, loc: c.loc, seq: c.seq }));
+  await b.call('orderDecks', { decks: [orders[0], null] });
+  const moved = (await b.call('state')).state;
+  const places = moved.pending.spSummon.every((c) => inOrder(wynns, orders[0])[9 - c.seq] === c.code);
+  let end = (await b.call('respond', { answer: { action: 'spsummon', index: 1 } })).state;
+  for (let i = 0; i < 20 && end.pending.kind !== 'idle'; i++) end = (await b.call('respond', { answer: { index: end.pending.forced ? 0 : -1 } })).state;
+  out.push({ before: spSummon(st), after: spSummon(moved), places, summoned: (await b.call('snapshot')).players[0].mzone.filter(Boolean).map((c) => c.code).includes(st.pending.spSummon[1].code) });
+  b.close();
+};
+
+// A refused request changes nothing: not the other Deck, not the prompt, not the random numbers.
+scenarios.orderDecksRefused = async (out) => {
+  const b = startBridge();
+  await b.readyP;
+  const refused = async (fields, session) => { try { await b.call('orderDecks', fields, session); return 'ok'; } catch (e) { return `${e.code}: ${e.message}`; } };
+  out.push({ noDuel: await refused({ decks: [[0], null] }) });
+  const orders = [shuffled(10, 9), shuffled(10, 10)];
+  const hints = { hold: [0], autorespond: true };
+  const deck = [path.join(here, '../fixtures/scripts-deck'), '', 'official'];
+  // To the middle of an effect: a search, the top cards looked at, a target chosen; and a prompt that
+  // lists a card of player 0's Deck.
+  for (const [code, scriptDirs] of [[32807846], [98645731], [5318639], [null, deck]]) {
+    const course = async (asked) => {
+      const traps = code === 5318639 ? [{ code: 44095762, loc: 8, seq: 0, pos: 10 }] : [];
+      let st = (await b.call('init', { seed: 2, ...(scriptDirs ? { scriptDirs } : {}), players: [{ startingHand: 0, main: ten, board: [...hand(code ? [code] : []), ...traps] }, { startingHand: 0, main: ten, board: traps }] })).state;
+      if (code) st = (await b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((a) => a.code === code) }, hints })).state;
+      for (let i = 0; code && i < 20 && st.pending.kind !== 'card'; i++) {
+        if (st.pending.kind === 'place') { await b.call('autoAnswer'); st = (await b.call('process')).state; }
+        else st = (await b.call('respond', { answer: { index: -1 }, hints })).state;
+      }
+      const before = await whole(b);
+      const said = [];
+      let unchanged = true;
+      for (const decksGiven of asked) {
+        said.push(await refused({ decks: decksGiven }));
+        unchanged &&= same(await whole(b), before);
+      }
+      const lines = [];
+      await play(b, lines, { seed: 5, maxSteps: 40, maxTurn: 5 });
+      return { kind: st.pending.kind, said, unchanged, end: [lines, await whole(b)] };
+    };
+    // The prompt that lists a card of player 0's Deck does not hold player 1's back.
+    const asked = [[orders[0], orders[1]], [orders[0], null], ...(code ? [[null, orders[1]]] : []), [[0], orders[1]], [null, [0]]];
+    const { end, ...line } = await course(asked);
+    out.push({ code, ...line, goesOnAsBefore: same(end, (await course([])).end) });
+  }
+  // One of two orders is not right; other values.
+  await b.call('init', { seed: 2, players: [{ startingHand: 0, main: ten }, { startingHand: 0, main: ten }] });
+  const before = await whole(b);
+  const said = [];
+  for (const fields of [{ decks: [orders[0], [0, 1]] }, { decks: [orders[0].map((s) => s && s - 1), orders[1]] }, { decks: [orders[0]] }, { decks: ['x', null] }, { decks: [orders[0], [-1]] }, { decks: 1 }, { decks: null }, {}]) said.push(await refused(fields));
+  out.push({ said, unchanged: same(await whole(b), before) });
+  b.close();
+};
+
+// Whole games with `orderDecks` at any prompt that takes it: played again from the requests they are
+// the same, and so are the forks and the states made before and after one.
+scenarios.orderDecksPlay = async (out) => {
+  const tally = { games: 10, ordered: 0, refused: 0, again: 0, plainForks: 0, states: 0, asFork: 0 };
+  for (let n = 1; n <= tally.games; n++) {
+    const b = startBridge();
+    await b.readyP;
+    const record = [];
+    const recorder = { call: (type, fields, session) => { if (!session && type !== 'state') record.push([type, fields]); return b.call(type, fields, session); } };
+    await recorder.call('init', { seed: n, shuffleDecks: true, players: [{ main: decks.classic.main, extra: decks.classic.extra }, { main: decks.spellcasters.main, extra: decks.spellcasters.extra }] });
+    const course = async (s, seed) => { const lines = []; await play(b, lines, { seed, maxSteps: 15, maxTurn: 20, session: s }); return [lines, await whole(b, s)]; };
+    const lines = [];
+    for (let i = 0; i < 25; i++) {
+      const st = await play(recorder, lines, { seed: 100 * n + i, maxSteps: 4, maxTurn: 20 });
+      if (st.ended) break;
+      const sizes = (await b.call('snapshot')).players.map((p) => p.deckCount);
+      const fields = { decks: sizes.map((size, p) => (i + p) % 3 ? shuffled(size, 1000 * n + 2 * i + p) : null) };
+      const look = i % 8 === 1;
+      const made = look && { before: (await b.call('fork')).session, root: (await b.call('fork', { detach: true, rewind: true })).session, given: await b.call('fork', fields).catch(() => null) };
+      const old = look && await whole(b);
+      let ok = true;
+      try { await recorder.call('orderDecks', fields); tally.ordered++; } catch (e) { if (e.code !== 'orderDecks') throw e; tally.refused++; ok = false; }
+      if (!look || !ok) continue;
+      const fresh = await whole(b);
+      // Ordinary forks: one from before has the old order, one from after the new one, and
+      // `fork { decks }` is the same as the duel put in that order.
+      const after = (await b.call('fork')).session;
+      const seed = 50 * n + i;
+      const [oldLine, newLine] = [await course(made.before, seed), await course(after, seed)];
+      if (!same(fresh.slice(1, 3), fields.decks.map((o, p) => o ? inOrder(old[1 + p], o) : old[1 + p]))) throw new Error('not in the order given');
+      tally.plainForks++;
+      if (same(await course(made.given.session, seed), newLine)) tally.asFork++;
+      // States of one process: ordered, played on, then back to before it, twice.
+      const state = async (from) => (await b.call('fork', { detach: true }, from)).session;
+      const one = await state(made.root);
+      const other = await state(made.root);
+      await b.call('orderDecks', fields, one);
+      const later = await state(one);
+      const right = [same(await whole(b, one), fresh), same(await whole(b, other), old), same(await course(one, seed), newLine), same(await course(other, seed), oldLine),
+        same(await course(later, seed), newLine), same(await course(await state(made.root), seed), oldLine), same(await whole(b, made.root), old), same(await whole(b), fresh)];
+      if (right.every(Boolean)) tally.states++;
+    }
+    const end = await whole(b);
+    b.close();
+    const c = startBridge();
+    await c.readyP;
+    for (const [type, fields] of record) await c.call(type, fields).catch((e) => { if (e.code !== 'orderDecks') throw e; });
+    if (same(await whole(c), end)) tally.again++;
+    c.close();
+  }
+  out.push(tally);
+};
+
 // A server built on the server library with C++ extensions
 // (examples/extended-server): a query, a message filter, a replacement default.
 if (EXTENDED_BIN) scenarios.extendedServer = async (out) => {

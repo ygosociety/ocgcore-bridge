@@ -169,6 +169,21 @@ test('a fork with other random numbers and its Decks in another order', { skip }
   }
 });
 
+test('the Decks of the duel itself in another order', { skip }, async () => {
+  const b = await start();
+  try {
+    await b.init(duel());
+    const n = (await b.snapshot())[0].deckCount;
+    const at = (seq: number) => b.query<{ code: number }>('fieldCard', { ctrl: 0, loc: 1, seq });
+    const [bottom, top] = [(await at(0)).code, (await at(n - 1)).code];
+    await b.orderDecks([[0, ...Array.from({ length: n - 1 }, (_, i) => n - 1 - i)], null]);
+    assert.deepEqual([(await at(n - 1)).code, (await at(n - 2)).code], [bottom, top]);
+    await assert.rejects(b.orderDecks([[0], null]), (e: unknown) => e instanceof BridgeError && e.code === 'bad_request');
+  } finally {
+    b.close();
+  }
+});
+
 test('a fork with another card in the other player\'s hand', { skip }, async () => {
   const b = await start();
   try {

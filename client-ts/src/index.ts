@@ -4,7 +4,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import { createInterface } from 'readline';
 import type {
-  Answer, AskRequest, DuelState, EngineEvent, ForkOptions, Hello, Hints, InitOptions, PlayerSnapshot, Prompt, PromptContext, QueueName, Queues,
+  Answer, AskRequest, DeckOrders, DuelState, EngineEvent, ForkOptions, Hello, Hints, InitOptions, PlayerSnapshot, Prompt, PromptContext, QueueName, Queues,
   StepResult,
 } from './types';
 
@@ -124,6 +124,8 @@ export class Duel {
   async query<T = unknown>(name: string, args: object = {}): Promise<T> {
     return (await this.call<{ value: T }>('query', { name, args })).value;
   }
+  /** Puts this duel's Main Decks in another order. Throws, with nothing changed, when that is not possible now. */
+  async orderDecks(decks: DeckOrders): Promise<void> { await this.call('orderDecks', { decks }); }
   /**
    * A copy of this duel in a new process (asks are off in forks: their prompts take the defaults).
    * `detach`: the copy is a session of the bridge process itself, not of this fork: its requests

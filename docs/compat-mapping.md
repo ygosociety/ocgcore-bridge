@@ -22,6 +22,7 @@ were no differences.
 |---|---|
 | two decks, Main Deck in a fixed order | `init.players[i].main` (index 0 is drawn first), `shuffleDecks: false` (the default) |
 | decks shuffled from a seed | `shuffleDecks: true`, `seed` |
+| a Deck shuffled by the caller during the duel | `orderDecks { decks }` |
 | shuffles during the duel leave the Deck order alone (replays, tests) | `pseudoShuffle: true` |
 | the engine's random numbers from your seed | `seed`: one 64-bit integer (SplitMix64-expanded) or the four words |
 | LP, opening hand, draws per turn | `players[i].lp`, `startingHand`, `drawPerTurn` |

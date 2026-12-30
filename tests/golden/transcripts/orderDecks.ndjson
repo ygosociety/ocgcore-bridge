@@ -1,0 +1,9 @@
+{"result":{"applied":["decks"]},"order":[423705,89631139,70781052,26202165,2460565,69140098,5053103,40640057,6480253,46986414],"inOrder":true,"otherDeck":true,"theRest":true,"events":0}
+{"both":{"applied":["decks"]},"inOrder":true,"none":{"applied":[]},"still":true}
+{"twice":true}
+{"drawn":[423705,89631139],"first":true,"opponent":true,"left":true}
+{"milled":true,"left":true}
+{"listed":2,"places":true,"found":true,"inDeck":false}
+{"course":[[[1],[1],"shuffleDeck"],[7,8,-1,9,4,6,3]],"same":true}
+{"inFork":{"applied":["decks"]},"order":true,"batch":{"ok":true,"result":{"applied":["decks"]}},"top":true}
+{"before":[{"code":4376658,"loc":1,"seq":0},{"code":31764353,"loc":1,"seq":5}],"after":[{"code":4376658,"loc":1,"seq":1},{"code":31764353,"loc":1,"seq":4}],"places":true,"summoned":true}

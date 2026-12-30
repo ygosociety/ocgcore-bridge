@@ -37,6 +37,7 @@ API (every method returns a Promise; a fork has the same methods):
 | `encode(answer)` | `encode` |
 | `snapshot()`, `context(player?)`, `take(queues?)` | `snapshot`, `context`, `take` |
 | `query(name, args)` | `query` |
+| `orderDecks(decks)` | `orderDecks` |
 | `fork(options)`, `destroy()` | `fork`, `destroy` |
 | `close()` | `exit` |
 

@@ -50,7 +50,7 @@ triggers.
 
 Error codes: `bad_json`, `bad_request`, `unknown_request`, `no_duel` (no `init` yet),
 `init` (the engine refused the duel), `illegal_answer`, `cards` (a card source could not be
-read), `fork`, `no_session`, `unknown_query`, `internal`.
+read), `fork`, `orderDecks`, `no_session`, `unknown_query`, `internal`.
 
 ### To the server
 
@@ -69,6 +69,7 @@ read), `fork`, `no_session`, `unknown_query`, `internal`.
 | `context` | what a prompt is for, as one player sees the duel |
 | `take` | drains the event queues |
 | `query` | a named query (built in, or registered by a server of your own) |
+| `orderDecks` | puts the Main Decks in another order |
 | `fork` | copies the duel into a new session |
 | `batch` | several requests in one round trip |
 | `destroy` | ends the duel (or a fork) |
@@ -470,6 +471,29 @@ Two formats:
   `Debug.AddCard`, `Debug.ReloadFieldEnd`), as EDOPro's puzzles do; the decks and boards given in
   `init` are added first, and `ReloadFieldBegin` clears them.
   [`examples/puzzles/lethal.lua`](../examples/puzzles/lethal.lua) is the same puzzle.
+
+### `orderDecks`
+
+```json
+{"id":13,"type":"orderDecks","decks":[[2,0,3,1],null]}
+{"id":13,"ok":true,"result":{"applied":["decks"]}}
+```
+
+Puts the Main Decks of this duel in the order given, for a shuffle done outside the engine. `decks` is
+the option of `fork` with that name ([`seed` and `decks`](#seed-and-decks) has the details): one order
+per player, `null` for a Deck that stays as it is, each card of the Deck once by its `seq` now, the top
+card first. With a `session` it is that fork's Decks; it works in a fork made with `rewind` and in its
+states, and in a `batch`. `applied` is `[]` when both are `null`.
+
+No message or event is sent, and no random number is used: later coins, dice and shuffles take the same
+numbers as without it. At an `idle` prompt that lists monsters in the Deck (`spSummon`), the `seq` in the
+list, and in `raw`, is the new one: read `state` again.
+
+It is possible at the prompts where `fork` takes `decks`, and refused at the others (error `orderDecks`:
+in the middle of an effect, or at a prompt that lists a card of that Deck). An order that is not right is
+a `bad_request`. After an error nothing has changed, in the other player's Deck neither. An order goes by
+the cards' places at that moment, so a duel is played again from its requests with each `orderDecks` at
+the same point between them.
 
 ### `fork`
 

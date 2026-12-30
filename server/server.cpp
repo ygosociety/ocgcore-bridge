@@ -740,6 +740,20 @@ json Server::dispatch(const std::string& type, const json& msg) {
         }
         return out;
     }
+    if (type == "orderDecks") {
+        const DeckOrders decks = protocol::parse_deck_orders(msg);
+        if (!msg.contains("decks") || msg["decks"].is_null()) throw Error("bad_request", "orderDecks needs decks");
+        json applied = json::array();
+        if (decks[0] || decks[1]) applied.push_back("decks");
+        try {
+            session_.set_deck_orders(decks);
+        } catch (const std::invalid_argument& e) {
+            throw Error("bad_request", e.what());
+        } catch (const std::runtime_error& e) {
+            throw Error("orderDecks", e.what());
+        }
+        return {{"applied", applied}};
+    }
     if (type == "fork") return do_fork(msg);
     if (type == "destroy") {
         session_.destroy();
