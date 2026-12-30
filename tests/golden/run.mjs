@@ -1104,6 +1104,25 @@ scenarios.forkDecksPrompts = async (out) => {
   while (end.pending.kind !== 'idle' && i++ < 20) end = (await b.call('respond', { answer: { index: end.pending.forced ? 0 : -1 } }, w)).state;
   const summoned = s2[1].code;
   out.push({ summoned: (await b.call('snapshot', {}, w)).players[0].mzone.filter(Boolean).map((c) => c.code).includes(summoned), left: same((await deckOf(b, 0, w)).sort(), wynns.filter((c) => c !== summoned).sort()) });
+
+  // A Deck that is still to be shuffled by the game: a monster destroyed in battle went back to it, and
+  // the zone of a monster whose control changes is asked before the shuffle. The order given is kept.
+  st = await init([], ten.filter((c) => c !== 40640057), [{ code: 40640057, loc: 4, seq: 0, pos: 1 }], [{ code: 89631139, loc: 4, seq: 1, pos: 1 }, { code: 5053103, loc: 4, seq: 2, pos: 1 }],
+    { attackFirstTurn: true, scriptDirs: [path.join(here, '../fixtures/scripts-return'), '', 'official'] });
+  const both = { hold: [0, 1] };
+  for (let i = 0; i < 40 && !((await deckOf(b, 0)).length === 10 && st.pending.kind === 'place'); i++) {
+    const p = st.pending;
+    if (p.kind === 'idle') st = (await b.call('respond', { answer: { action: 'battle' }, hints: both })).state;
+    else if (p.kind === 'battle') st = (await b.call('respond', { answer: { action: 'attack', index: p.attackable.findIndex((c) => c.code === 40640057) }, hints: both })).state;
+    else if (p.kind === 'chain') st = (await b.call('respond', { answer: { index: -1 }, hints: both })).state;
+    else if (p.kind === 'card') st = (await b.call('respond', { answer: { indices: [p.candidates.findIndex((c) => c.code === 89631139)] }, hints: both })).state;
+    else { await b.call('autoAnswer'); st = (await b.call('process')).state; }
+  }
+  const due = await deckOf(b, 0);
+  const d = (await b.call('fork', { decks: [orders[0], null] })).session;
+  const ended = {};
+  for (const session of [d, undefined]) { await b.call('autoAnswer', {}, session); await b.call('process', {}, session); ended[session ? 'fork' : 'duel'] = await deckOf(b, 0, session); }
+  out.push({ kind: st.pending.kind, player: st.pending.player, size: due.length, kept: same(ended.fork, inOrder(due, orders[0])), duelShuffled: !same(ended.duel, due) });
   b.close();
 };
 

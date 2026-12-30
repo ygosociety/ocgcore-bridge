@@ -6,3 +6,4 @@
 {"kind":"idle","listed":[{"code":40640057,"loc":1}],"mine":"fork","theirs":"ok","seed":"ok"}
 {"before":[{"code":4376658,"loc":1,"seq":0},{"code":31764353,"loc":1,"seq":5}],"after":[{"code":4376658,"loc":1,"seq":8},{"code":31764353,"loc":1,"seq":3}],"there":true,"othersSame":true,"rawLength":true,"duel":true}
 {"summoned":true,"left":true}
+{"kind":"place","player":1,"size":10,"kept":true,"duelShuffled":true}

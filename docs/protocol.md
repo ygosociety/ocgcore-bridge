@@ -527,14 +527,18 @@ an ordinary fork.
 
 `seed` can be given at any prompt. `decks` can be given when no card's script is in the middle of its
 work, that is where the game could shuffle the Deck too: at `idle`, `battle` and `chain` prompts, also
-with links waiting on the chain, and at the prompts of a Normal Summon or Set or of placing a card. It
-is refused (error `fork`):
+with links waiting on the chain, and at the prompts of the game itself (a Normal Summon or Set, a zone,
+the target of an attack, the discard to the hand limit). It is refused (error `fork`):
 
 - in the middle of an effect, a cost or the choice of targets (the choice of a card in the Deck, a look
   at its top cards, but any other prompt of a script too), as the script may count on the order it saw;
 - at a prompt that lists a card of that Deck, except the `spSummon` list of an `idle` prompt. That list
   keeps its order, so an index means the same card as before, and each `seq` in it (and in `raw`) is
   the new one.
+
+The order is the caller's: cards that are known (the top cards looked at or revealed for a cost whose
+effect waits on the chain, a Deck turned over) have to be kept in place by it. For a Deck that is turned
+over no `deckTop` message tells the new top card.
 
 Anything else that is not as above is a `bad_request`, and `no_duel` comes before `init`. After an error
 there is no fork.

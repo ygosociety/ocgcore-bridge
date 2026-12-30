@@ -244,7 +244,8 @@ public:
     AnswerStatus advance(int max_iter, const Hints& hints, bool answer_first = false, std::vector<Answered>* log = nullptr);
 
     // ── Another course (a copy of a duel, e.g. a fork) ──
-    // The duel's random numbers (coins, dice, shuffles) start again from `seed`.
+    // The duel's random numbers (coins, dice, shuffles) start again from `seed`
+    // (not four zeros: the first random number would never end).
     void reseed(const std::array<uint64_t, 4>& seed);
     // Puts the Main Decks in these orders, as if they had just been shuffled so;
     // no message is sent. Throws, with nothing changed, std::invalid_argument
