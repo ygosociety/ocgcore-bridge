@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
-## Unreleased
+## 0.1.8
 
 ### Added
 - `fork { seed, decks }`: the fork's random numbers start from another seed, and its Main Decks are in
