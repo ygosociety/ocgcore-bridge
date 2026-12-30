@@ -110,6 +110,36 @@ std::set<uint8_t> message_types(const json& j, const char* what, bool* all) {
     return out;
 }
 
+std::optional<std::array<uint64_t, 4>> parse_seed(const json& msg) {
+    if (!msg.contains("seed") || msg["seed"].is_null()) return std::nullopt;
+    const json& seed = msg["seed"];
+    if (seed.is_number_unsigned()) return expand_seed(seed.get<uint64_t>());
+    if (!seed.is_array() || seed.size() != 4) throw Error("bad_request", "seed must be a non-negative integer or an array of 4");
+    std::array<uint64_t, 4> words{};
+    for (size_t i = 0; i < 4; ++i) {
+        if (!seed[i].is_number_unsigned()) throw Error("bad_request", "seed words must be non-negative integers");
+        words[i] = seed[i].get<uint64_t>();
+    }
+    return words;
+}
+
+DeckOrders parse_deck_orders(const json& msg) {
+    DeckOrders out;
+    if (!msg.contains("decks") || msg["decks"].is_null()) return out;
+    const json& decks = msg["decks"];
+    if (!decks.is_array() || decks.size() != 2) throw Error("bad_request", "decks must be [order of player 0, order of player 1] (null: unchanged)");
+    for (size_t p = 0; p < 2; ++p) {
+        if (decks[p].is_null()) continue;
+        if (!decks[p].is_array()) throw Error("bad_request", "a Deck's order must be an array of seq numbers");
+        out[p].emplace();
+        for (const auto& seq : decks[p]) {
+            if (!seq.is_number_unsigned()) throw Error("bad_request", "a Deck's order must be an array of seq numbers");
+            out[p]->push_back(seq.get<uint64_t>());
+        }
+    }
+    return out;
+}
+
 InitOptions parse_init(const json& msg) {
     InitOptions o;
     if (msg.contains("scripts")) {
@@ -117,19 +147,7 @@ InitOptions parse_init(const json& msg) {
         o.scripts = msg["scripts"].get<std::string>();
     }
     DuelSetup& s = o.setup;
-    if (msg.contains("seed") && !msg["seed"].is_null()) {
-        const json& seed = msg["seed"];
-        if (seed.is_number_unsigned()) {
-            s.seed = expand_seed(seed.get<uint64_t>());
-        } else if (seed.is_array() && seed.size() == 4) {
-            for (size_t i = 0; i < 4; ++i) {
-                if (!seed[i].is_number_unsigned()) throw Error("bad_request", "seed words must be non-negative integers");
-                s.seed[i] = seed[i].get<uint64_t>();
-            }
-        } else {
-            throw Error("bad_request", "seed must be a non-negative integer or an array of 4");
-        }
-    }
+    if (const auto seed = parse_seed(msg)) s.seed = *seed;
     if (msg.contains("rules") && !msg["rules"].is_null()) {
         auto f = msg["rules"].is_string() ? rules_flags(msg["rules"].get<std::string>()) : std::nullopt;
         if (!f) throw Error("bad_request", "unknown rules: " + msg["rules"].dump());

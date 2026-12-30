@@ -152,6 +152,23 @@ test('a detached fork outlives the fork it was made from', { skip }, async () =>
   }
 });
 
+test('a fork with other random numbers and its Decks in another order', { skip }, async () => {
+  const b = await start();
+  try {
+    await b.init(duel());
+    const n = (await b.snapshot())[0].deckCount;
+    const top = (d: { query: typeof b.query }, seq: number) => d.query<{ code: number }>('fieldCard', { ctrl: 0, loc: 1, seq });
+    // The bottom card on top, the others as they are.
+    const f = await b.fork({ seed: 7, decks: [[0, ...Array.from({ length: n - 1 }, (_, i) => n - 1 - i)], null] });
+    assert.equal((await top(f, n - 1)).code, (await top(b, 0)).code);
+    assert.equal((await top(f, n - 2)).code, (await top(b, n - 1)).code);
+    await assert.rejects(b.fork({ decks: [[0], null] }), (e: unknown) => e instanceof BridgeError && e.code === 'bad_request');
+    await f.destroy();
+  } finally {
+    b.close();
+  }
+});
+
 test('asks go to onAsk', { skip }, async () => {
   const asks: AskRequest[] = [];
   const b = await start({

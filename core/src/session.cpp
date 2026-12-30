@@ -53,6 +53,25 @@ void card_reader_cb(void* payload, uint32_t code, OCG_CardData* out) {
     static_cast<const Session*>(payload)->read_card(code, out);
 }
 
+// duel::random is private and has no setter. Naming a private member in an
+// explicit instantiation is allowed: this one hands out the pointer to it.
+struct DuelRandom {
+    using Member = RNG::Xoshiro256StarStar duel::*;
+    friend Member member(DuelRandom);
+};
+template <DuelRandom::Member M>
+struct DuelRandomIs {
+    friend DuelRandom::Member member(DuelRandom) { return M; }
+};
+template struct DuelRandomIs<&duel::random>;
+
+// A card in the Main Deck of `player` anywhere in a prompt (prompt_json).
+bool lists_deck_card(const json& j, int player) {
+    if (j.is_object() && j.value("loc", 0) == LOCATION_DECK && j.value("ctrl", -1) == player) return true;
+    if (j.is_structured()) for (const auto& v : j) if (lists_deck_card(v, player)) return true;
+    return false;
+}
+
 void card_reader_done_cb(void*, OCG_CardData*) {}
 
 // A whole file, read through the stack: read() must not write into the duel's
@@ -396,6 +415,65 @@ void Session::process() {
         }
         const auto response = encode_i32(lingering);
         OCG_DuelSetResponse(static_cast<OCG_Duel>(duel_), response.data(), static_cast<uint32_t>(response.size()));
+    }
+}
+
+void Session::reseed(const std::array<uint64_t, 4>& seed) {
+    if (duel_) static_cast<duel*>(duel_)->*member(DuelRandom{}) = RNG::Xoshiro256StarStar(seed);
+}
+
+void Session::check_deck_orders(const DeckOrders& orders) const {
+    if (!duel_) throw std::runtime_error("no duel");
+    const auto* pduel = static_cast<const duel*>(duel_);
+    for (int p = 0; p < 2; ++p) {
+        if (!orders[p]) continue;
+        const std::string deck = "the Main Deck of player " + std::to_string(p);
+        const size_t n = pduel->game_field->player[p].list_main.size();
+        std::vector<bool> seen(n);
+        bool valid = orders[p]->size() == n;
+        for (size_t i = 0; valid && i < n; ++i) {
+            const uint64_t seq = (*orders[p])[i];
+            valid = seq < n && !seen[seq];
+            if (valid) seen[seq] = true;
+        }
+        if (!valid) throw std::invalid_argument("the order of " + deck + " must name each seq from 0 to its size - 1 once (" + std::to_string(n) + " cards)");
+        // A script stopped at a prompt (or at an answer not read yet) may count on
+        // the order it has seen. Between scripts any effect could shuffle the Deck.
+        if (!pduel->lua->coroutines.empty()) throw std::runtime_error(deck + " cannot be put in another order in the middle of an effect");
+        json prompt = prompt_json();
+        if (pending_msg_ == MSG_SELECT_IDLECMD) prompt.erase("spSummon"); // set_deck_orders updates it
+        if (lists_deck_card(prompt, p)) throw std::runtime_error(deck + " cannot be put in another order: the pending prompt lists a card of it");
+    }
+}
+
+// What field::shuffle does, with the order given.
+void Session::set_deck_orders(const DeckOrders& orders) {
+    check_deck_orders(orders);
+    auto& field = *static_cast<duel*>(duel_)->game_field;
+    for (uint8_t p = 0; p < 2; ++p) {
+        if (!orders[p]) continue;
+        auto& deck = field.player[p].list_main; // the top card is the last
+        const card_vector before = deck;
+        for (size_t i = 0; i < before.size(); ++i) deck[before.size() - 1 - i] = before[(*orders[p])[i]];
+        field.reset_sequence(p, LOCATION_DECK);
+        field.core.shuffle_deck_check[p] = false; // a shuffle still due is done
+    }
+    // Some monsters can be Special Summoned from the Deck in the Main Phase. The
+    // engine keeps that list by card, so an answer means the same card as before;
+    // the prompt says where each one is now.
+    // [type][player][n u32][10 bytes each][n u32][code u32, ctrl u8, loc u8, seq u32 each]...
+    if (pending_msg_ != MSG_SELECT_IDLECMD || game_over_) return;
+    const auto& cards = field.core.spsummonable_cards;
+    uint32_t n;
+    uint8_t* at = pending_buf_.data() + 2;
+    std::memcpy(&n, at, 4);
+    at += 4 + 10 * static_cast<size_t>(n);
+    std::memcpy(&n, at, 4);
+    at += 4;
+    if (n != cards.size()) return;
+    for (const card* c : cards) {
+        std::memcpy(at + 6, &c->current.sequence, 4);
+        at += 10;
     }
 }
 

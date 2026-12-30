@@ -181,6 +181,10 @@ using MessageFilter = std::function<FilterResult(Session&, const EngineMessage&)
 // for bad arguments.
 using QueryHandler = std::function<json(Session&, const json& args)>;
 
+// New Main Deck orders, one per player (nullopt: that Deck stays as it is): the
+// cards by their current place (seq) in draw order, the first is drawn first.
+using DeckOrders = std::array<std::optional<std::vector<uint64_t>>, 2>;
+
 class Session {
 public:
     Session(const CardDatabase* cards, std::string scripts_path);
@@ -238,6 +242,17 @@ public:
     // prompt not answered. With `answer_first`, auto-answers before the first
     // process() (and stops when that fails). Returns the last answer's status.
     AnswerStatus advance(int max_iter, const Hints& hints, bool answer_first = false, std::vector<Answered>* log = nullptr);
+
+    // ── Another course (a copy of a duel, e.g. a fork) ──
+    // The duel's random numbers (coins, dice, shuffles) start again from `seed`.
+    void reseed(const std::array<uint64_t, 4>& seed);
+    // Puts the Main Decks in these orders, as if they had just been shuffled so;
+    // no message is sent. Throws, with nothing changed, std::invalid_argument
+    // when an order does not name each card of the Deck once, and
+    // std::runtime_error when the Deck cannot be shuffled now: a card's script
+    // is in the middle of its effect, or the pending prompt lists a card of it.
+    void check_deck_orders(const DeckOrders& orders) const;
+    void set_deck_orders(const DeckOrders& orders);
 
     // ── State ──
     // The last prompt message the engine sent (0 before the first): it stays

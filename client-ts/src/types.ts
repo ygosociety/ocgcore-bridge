@@ -309,6 +309,19 @@ export interface InitOptions {
   events?: EventOptions;
 }
 
+export interface ForkOptions {
+  chainStartSnapshots?: boolean;
+  /** The copy is a session of the bridge process itself. */
+  detach?: boolean;
+  /** The fork's random numbers start from this seed (as in `init`; not four zeros). */
+  seed?: InitOptions['seed'];
+  /**
+   * The fork's Main Decks in another order, one per player (null: unchanged): every card of the Deck
+   * once, by its `seq` now, in draw order (the first is the top card). Not in the middle of an effect.
+   */
+  decks?: [number[] | null, number[] | null];
+}
+
 export interface SnapshotCard {
   code: number;
   position: number;

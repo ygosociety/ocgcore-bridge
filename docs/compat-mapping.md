@@ -98,6 +98,7 @@ integration never asked it otherwise.
 |---|---|
 | try a line of play without moving the real duel | `fork`, then the same requests with `session`, then `destroy` |
 | a fork of a fork | `fork { session }` (ids `"<parent>/<child>"`) |
+| a fork with other random numbers, or the Main Decks in another order | `fork { seed, decks }` |
 | field snapshots at the start of chains, inside a fork | `fork { chainStartSnapshots: true }` |
 
 A fork copies the whole process at that moment (the duel, the scripts' Lua states, the queues, the

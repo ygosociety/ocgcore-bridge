@@ -4,7 +4,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import { createInterface } from 'readline';
 import type {
-  Answer, AskRequest, DuelState, EngineEvent, Hello, Hints, InitOptions, PlayerSnapshot, Prompt, PromptContext, QueueName, Queues,
+  Answer, AskRequest, DuelState, EngineEvent, ForkOptions, Hello, Hints, InitOptions, PlayerSnapshot, Prompt, PromptContext, QueueName, Queues,
   StepResult,
 } from './types';
 
@@ -128,11 +128,17 @@ export class Duel {
    * A copy of this duel in a new process (asks are off in forks: their prompts take the defaults).
    * `detach`: the copy is a session of the bridge process itself, not of this fork: its requests
    * go to it directly and it lives on when this fork is destroyed.
+   * `seed` and `decks`: other random numbers, the Main Decks in another order. Throws when the bridge
+   * does not know them (up to 0.1.7).
    */
-  async fork(opts: { chainStartSnapshots?: boolean; detach?: boolean } = {}): Promise<Duel> {
-    const { session, detached } = await this.call<{ session: string; detached?: boolean }>('fork', opts);
-    if (detached) return new Duel(this.bridge, session);
-    return new Duel(this.bridge, this.session ? `${this.session}/${session.split('/').pop()}` : session);
+  async fork(opts: ForkOptions = {}): Promise<Duel> {
+    const { session, detached, applied = [] } = await this.call<{ session: string; detached?: boolean; applied?: string[] }>('fork', opts);
+    const fork = new Duel(this.bridge, detached || !this.session ? session : `${this.session}/${session.split('/').pop()}`);
+    if ((opts.seed != null && !applied.includes('seed')) || (opts.decks?.some(Boolean) && !applied.includes('decks'))) {
+      await fork.destroy();
+      throw new BridgeError('fork', 'this bridge does not know the fork options seed and decks');
+    }
+    return fork;
   }
   /**
    * Several requests in one round trip, run in order as if sent one by one

@@ -2,6 +2,19 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## Unreleased
+
+### Added
+- `fork { seed, decks }`: the fork's random numbers start from another seed, and its Main Decks are in
+  another order. The reply's `applied` lists the options used. C++: `Session::reseed`,
+  `Session::check_deck_orders`, `Session::set_deck_orders`.
+- Client: `fork({ seed, decks })`; it throws when the bridge is too old to know them.
+- Golden scenarios `forkDecks`, `forkDecksPlay`, `forkDecksPrompts`, `forkDecksRewind`, `forkSeed` and
+  `forkBadOptions`.
+
+### Fixed
+- `fork` with a value of the wrong type (`detach: "x"`) left two file descriptors open.
+
 ## 0.1.7
 
 ### Added

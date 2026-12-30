@@ -486,13 +486,60 @@ Two formats:
 
 A fork is a copy of the process at that moment (the duel, the scripts' Lua states, the queues,
 the loop guards), copy-on-write, driven with the same requests plus `session`. The duel it was
-forked from does not move. Options: `chainStartSnapshots` (default false). Forks never ask (their
+forked from does not move. Options: `chainStartSnapshots` (default false), `seed` and `decks` (below),
+`detach` and `rewind` (below). Forks never ask (their
 ask-kind prompts get the defaults); they keep the duel's `events` settings, and their events carry
 their `session`. A fork of a fork is `"<parent>/<child>"`. `destroy` with a
 `session` ends that fork's process; so does the parent's exit.
 
 A request for a fork goes through the process it was forked from (and, for a fork of a fork,
 through each one above it), which passes the fork's reply line on unchanged.
+
+#### `seed` and `decks`
+
+A fork goes on with the duel's own random numbers and Decks. These two options, together or alone,
+give it others:
+
+```json
+{"id":21,"type":"fork","seed":7,"decks":[[2,0,3,1],null]}
+{"id":21,"ok":true,"result":{"applied":["decks","seed"],"session":"5"}}
+```
+
+- `seed` (as in `init`: an integer or the 4 words, not all 0): the fork's random numbers (coins,
+  dice, shuffles, random picks) start from it.
+- `decks`: `[order of player 0, order of player 1]`, `null` for a Deck that stays as it is. An order
+  lists every card of that Main Deck once, by its `seq` now, in draw order: **the first is the top
+  card, drawn first** (as in `players[].main`). `seq` counts from the bottom: in a Deck of `n` cards
+  the top card is `n - 1`, and `[n-1, ..., 1, 0]` changes nothing. An empty Deck's order is `[]`.
+  `query` `fieldCard` with `loc` 1 tells which card is at a `seq`.
+
+The Deck is then as if it had just been shuffled into that order: each card stays the same card, with
+its effects and its position, and has its new `seq`. No message or event is sent for it, and what the
+queues of `take` and the recorded messages hold keeps the `seq` of its time.
+
+They go with `detach` and with `rewind: true`, and in a fork of an ordinary fork. The states and forks
+made from the fork later go on from its order and its random numbers. The duel it was made from keeps
+its own.
+
+`applied` in the reply lists the options that were used, `"decks"` and `"seed"`. It is absent when none
+was given, and from a bridge that does not know them (up to 0.1.7): that one ignores them and makes
+an ordinary fork.
+
+`seed` can be given at any prompt. `decks` can be given when no card's script is in the middle of its
+work, that is where the game could shuffle the Deck too: at `idle`, `battle` and `chain` prompts, also
+with links waiting on the chain, and at the prompts of a Normal Summon or Set or of placing a card. It
+is refused (error `fork`):
+
+- in the middle of an effect, a cost or the choice of targets (the choice of a card in the Deck, a look
+  at its top cards, but any other prompt of a script too), as the script may count on the order it saw;
+- at a prompt that lists a card of that Deck, except the `spSummon` list of an `idle` prompt. That list
+  keeps its order, so an index means the same card as before, and each `seq` in it (and in `raw`) is
+  the new one.
+
+Anything else that is not as above is a `bad_request`, and `no_duel` comes before `init`. After an error
+there is no fork.
+
+#### `detach`
 
 `detach: true` makes the copy a session of the process that received the request instead:
 
@@ -510,6 +557,8 @@ is passed to the bridge process with the reply, so detached forks need a Unix-li
 forks.) Without a `session`, `detach` makes an ordinary fork. (Between bridge processes, the
 receiver of a passed socket confirms it with a `{"type":"received"}` line, which has no reply.)
 
+#### `rewind`
+
 `rewind: true`, with `detach` and without a `session`, makes a fork whose own detached forks are
 saved states of its one process instead of processes:
 
@@ -523,7 +572,8 @@ saved states of its one process instead of processes:
 They are used like any detached fork and give the same replies. Making one and going back to
 another costs a copy of the memory pages that differ, not a process: for a search with many short
 lines. They share a process, so they run one at a time, and all of them end if it does. Forks of
-such a fork must be detached and take no options, and none of them takes `init` or `loadCards`
+such a fork must be detached and take no options (no `seed` or `decks` either: give them to the fork
+itself), and none of them takes `init` or `loadCards`
 (`fork` error otherwise). `exit` with a `session` ends that session only.
 
 `rewind` is ignored, and the fork is an ordinary detached fork, when the system can't do it, when it

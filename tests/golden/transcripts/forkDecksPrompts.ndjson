@@ -1,0 +1,8 @@
+{"code":32807846,"kind":"card","loc":[1],"mine":"fork","theirs":"fork","seed":"ok"}
+{"code":98645731,"kind":"card","loc":[1],"mine":"fork","theirs":"fork","seed":"ok"}
+{"code":5318639,"kind":"card","loc":[8],"mine":"fork","theirs":"fork","seed":"ok"}
+{"kind":"place","mine":"ok","theirs":"ok","seed":"ok"}
+{"kind":"chain","player":1,"chain":1,"candidates":[423705,2460565],"places":true}
+{"kind":"idle","listed":[{"code":40640057,"loc":1}],"mine":"fork","theirs":"ok","seed":"ok"}
+{"before":[{"code":4376658,"loc":1,"seq":0},{"code":31764353,"loc":1,"seq":5}],"after":[{"code":4376658,"loc":1,"seq":8},{"code":31764353,"loc":1,"seq":3}],"there":true,"othersSame":true,"rawLength":true,"duel":true}
+{"summoned":true,"left":true}

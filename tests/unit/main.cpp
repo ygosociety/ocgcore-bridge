@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -514,6 +515,47 @@ TEST(cards_cdb) {
     both.load_ygoprodeck_json(fixture("mini-cards.json"), opts, &err);
     CHECK(both.find(100) && !both.find(100)->pack_scales);
     CHECK(both.find(600) != nullptr);
+}
+
+// The order of the cards of a Deck: what is thrown, and what each card says of its place.
+TEST(deck_orders) {
+    CardDatabase db;
+    CHECK(db.load_ygoprodeck_json(fixture("mini-cards.json"), {}) > 0);
+    Session s(&db, "");
+    const auto thrown = [&](const DeckOrders& o) -> std::string {
+        try { s.check_deck_orders(o); } catch (const std::invalid_argument&) { return "order"; } catch (const std::runtime_error&) { return "now"; }
+        return "";
+    };
+    const auto deck = [&](int player) {
+        std::vector<uint32_t> codes; // from the bottom
+        for (uint32_t seq = 0;; ++seq) {
+            const json c = s.query("fieldCard", {{"ctrl", player}, {"loc", LOCATION_DECK}, {"seq", seq}});
+            if (c.is_null()) return codes;
+            CHECK_EQ(c["seq"].get<uint32_t>(), seq);
+            codes.push_back(c["code"].get<uint32_t>());
+        }
+    };
+    s.reseed({1, 2, 3, 4}); // no duel: nothing
+    CHECK_EQ(thrown({std::vector<uint64_t>{}, std::nullopt}), std::string("now"));
+    DuelSetup setup;
+    setup.players[0].starting_hand = setup.players[1].starting_hand = 0;
+    setup.players[0].main = {100, 400, 500, 600};
+    s.start(setup);
+    CHECK(deck(0) == (std::vector<uint32_t>{600, 500, 400, 100}));
+    CHECK_EQ(thrown({std::nullopt, std::nullopt}), std::string());
+    CHECK_EQ(thrown({std::vector<uint64_t>{0, 2, 1, 3}, std::vector<uint64_t>{}}), std::string());
+    for (const std::vector<uint64_t>& bad : std::vector<std::vector<uint64_t>>{{}, {0, 1, 2}, {0, 1, 2, 3, 4}, {0, 1, 2, 2}, {0, 1, 2, 4}, {0, 1, 2, 1ull << 32}}) {
+        CHECK_EQ(thrown({bad, std::nullopt}), std::string("order"));
+        bool threw = false;
+        try { s.set_deck_orders({bad, std::nullopt}); } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+    }
+    CHECK_EQ(thrown({std::nullopt, std::vector<uint64_t>{0}}), std::string("order"));
+    CHECK(deck(0) == (std::vector<uint32_t>{600, 500, 400, 100}));
+    // Drawn first: the card at 1, then 3, 0, 2.
+    s.set_deck_orders({std::vector<uint64_t>{1, 3, 0, 2}, std::vector<uint64_t>{}});
+    CHECK(deck(0) == (std::vector<uint32_t>{400, 600, 100, 500}));
+    CHECK(deck(1).empty());
 }
 
 TEST(message_names) {
