@@ -1708,8 +1708,7 @@ scenarios.orderDecksPlay = async (out) => {
 };
 
 // The default answer to "declare a card name", with the defaults of up to 0.1.8 and with
-// `defaultsVersion: 2`: that one goes by the player's own cards at the start and by the open cards,
-// whatever the order of the Decks and the other player's unseen cards.
+// `defaultsVersion: 2`: that one goes by the open cards only, whatever is in the Decks and hands.
 async function declareName(out, defaultsVersion) {
   const names = [];
   const b = startBridge(null, { onEvent: (e) => { if (e.hintType === 8) names.push(Number(e.data)); } });
@@ -1732,20 +1731,31 @@ async function declareName(out, defaultsVersion) {
     }
     out.push({ code, asked: got.length, names: [...new Set(got)], inHand });
   }
+  // The player's own Deck, Extra Deck and hand: eight of each, the same open cards.
+  const mine = [];
+  for (const [i, main] of lists.entries()) mine.push(await declared(43711255, setup({ main, extra: decks.classic.extra.slice(i % 3), board: hand([43711255, ...lists[7 - i].slice(0, 4)]) }, { main: own })));
+  out.push({ ownCards: mine.length, names: [...new Set(mine)] });
   const scriptDirs = [path.join(here, '../fixtures/scripts-declare'), '', 'official'];
   // The filter names the monsters of the own Deck, in its order.
   const orders = [];
   for (let i = 0; i < 4; i++) orders.push(await declared(55144522, setup({ main: shuffled(own.length, i).map((k) => own[k]), board: hand([55144522]) }, { main: lists[0] }, { scriptDirs })));
   out.push({ fromDeck: orders });
 
-  // The other player's cards count when they are open.
+  // A card counts when it is open: one of the other player's, then one of the player's own.
   const places = { faceUp: { loc: 4, seq: 0, pos: 1 }, faceDown: { loc: 4, seq: 0, pos: 8 }, grave: { loc: 16, seq: 0, pos: 1 }, banished: { loc: 32, seq: 0, pos: 1 }, banishedFaceDown: { loc: 32, seq: 0, pos: 10 }, hand: { loc: 2, seq: 0, pos: 10 } };
   const seen = {};
   for (const [name, place] of Object.entries(places)) seen[name] = await declared(43711255, setup({ main: own, board: hand([43711255]) }, { main: lists[0], board: [{ code: 423705, ...place }] }));
   seen.material = await declared(43711255, setup({ main: own, board: hand([43711255]) }, { main: lists[0], board: [{ code: 84013237, loc: 4, seq: 0, pos: 1, materials: [423705] }] }));
   out.push({ open: seen });
+  const ownOpen = {};
+  for (const [name, place] of Object.entries(places)) ownOpen[name] = await declared(43711255, setup({ main: own, board: [...hand([43711255]), { code: 423705, ...place }] }, { main: lists[0] }));
+  for (const [name, pos] of [['materialFaceDown', 8], ['extraFaceUp', 1], ['extraFaceDown', 8]]) {
+    const card = name === 'materialFaceDown' ? { code: 84013237, loc: 4, seq: 0, pos, materials: [423705] } : { code: 1861629, loc: 64, seq: 0, pos };
+    ownOpen[name] = await declared(43711255, setup({ main: own, board: [...hand([43711255]), card] }, { main: lists[0] }));
+  }
+  out.push({ ownOpen });
 
-  // No own or open card fits: the lowest known one, also when the other player holds the other.
+  // No open card fits: the lowest known one, whoever holds the other.
   const others = own.filter((c) => c !== 89631139 && c !== 46986414);
   const either = [];
   for (const main of [lists[0], [89631139, ...lists[0]]]) either.push(await declared(85852291, setup({ main: others, board: hand([85852291]) }, { main }, { scriptDirs })));

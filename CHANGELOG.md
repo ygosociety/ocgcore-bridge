@@ -20,6 +20,9 @@ All notable changes. Versions follow [semver](https://semver.org); 0.x until pro
   again as it was. A duel recorded by 0.1.9 with 2 can go another way when it has one of these cards.
 - `query` `card` answers by the `defaultsVersion` of the duel, and before any `init` as with 1.
 - A card database loaded after the list replaces such an entry with its own.
+- With `defaultsVersion: 2` the default answer to `announceCard` is taken from the open cards only, else it is
+  the lowest of all known cards that fits. 0.1.9 took the player's own cards at the start as well. A duel
+  recorded by 0.1.9 with 2 in which that default was given can go another way.
 
 ### Added
 - C++: `CardEntry::added` and `CardEntry::former_alias`.

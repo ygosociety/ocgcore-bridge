@@ -320,10 +320,10 @@ store it with the duel, and leave duels stored without one at 1. (A duel from be
 another way where one of the fixes of 0.1.9 applies: see [CHANGELOG.md](../CHANGELOG.md).) Forks keep the number of their duel. A
 number the server does not know is a `bad_request`. What is different with 2:
 
-- `announceCard`: the lowest code the filter accepts among the player's own cards at the start (Main and
-  Extra Deck, board) and the cards open to both (face-up cards, Graveyards, Xyz materials), else among all
-  known cards. When no known card fits, the prompt stays open (status `none`); version 1 answers 0, which
-  the engine refuses.
+- `announceCard`: the lowest code the filter accepts among the cards open to both players (face-up cards,
+  Graveyards, materials of face-up Xyz Monsters), else among all known cards. 0.1.9 also took the player's
+  own cards at the start. When no known card fits, the prompt stays open (status `none`); version 1
+  answers 0, which the engine refuses.
 - `card`, `unselectCard`, `tribute`, `sum`: candidates in a Deck, in an Extra Deck or in the player's own
   hand are taken in the order of their codes, not of their places. Of copies with the same code it is the
   one the engine numbered first, so the same one after a shuffle; in a duel that was given its cards in

@@ -112,8 +112,8 @@ bool Session::encode(const json& answer, std::vector<uint8_t>& out, std::string&
 // A code the engine accepts for this MSG_ANNOUNCE_CARD, 0 when none fits.
 // Version 1: the first one in the opponent's list, then in the declaring
 // player's own, then the lowest of all known cards. Version 2: the lowest among
-// the cards the player started with and the cards open to both, else the lowest
-// of all known cards.
+// the cards open to both players, else the lowest of all known cards; never one
+// for being in a Deck, an Extra Deck or a hand.
 uint32_t Session::pick_declarable_code(const std::vector<uint8_t>& buf) const {
     if (buf.size() < 3 || !cards_ || !duel_) return 0;
     const uint8_t player = buf[1] & 1;
@@ -127,15 +127,15 @@ uint32_t Session::pick_declarable_code(const std::vector<uint8_t>& buf) const {
             for (uint32_t code : deck_codes_[side])
                 if (ok(code)) return code;
     } else {
-        std::set<uint32_t> seen(deck_codes_[player].begin(), deck_codes_[player].end());
+        std::set<uint32_t> open;
         for (const auto& pl : static_cast<duel*>(duel_)->game_field->player)
             for (const card_vector* list : { &pl.list_mzone, &pl.list_szone, &pl.list_grave, &pl.list_remove, &pl.list_extra })
                 for (const card* c : *list) {
                     if (!c || (list != &pl.list_grave && !c->is_position(POS_FACEUP))) continue;
-                    seen.insert(c->data.code);
-                    for (const card* m : c->xyz_materials) if (m) seen.insert(m->data.code);
+                    open.insert(c->data.code);
+                    for (const card* m : c->xyz_materials) if (m) open.insert(m->data.code);
                 }
-        for (uint32_t code : seen)
+        for (uint32_t code : open)
             if (ok(code)) return code;
     }
     for (const auto& [code, entry] : cards_->all())
