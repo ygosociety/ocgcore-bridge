@@ -1126,6 +1126,243 @@ scenarios.forkDecksPrompts = async (out) => {
   b.close();
 };
 
+// The other player's hand and Set cards, by place.
+const setCards = (list) => list.map((c) => c && c.position & 10 ? c.code : null);
+const hidden = async (b, player, session) => { const p = (await b.call('snapshot', {}, session)).players[player]; return { hand: p.hand.map((c) => c.code), mzone: setCards(p.mzone), szone: setCards(p.szone) }; };
+const everything = async (b, session) => [(await b.call('state', {}, session)).state, (await b.call('snapshot', {}, session)).players, await deckOf(b, 0, session), await deckOf(b, 1, session)];
+const at = (ctrl, loc, seq, code) => ({ ctrl, loc, seq, code });
+// Past the windows before the Main Phase.
+const toIdle = async (b) => { let st = (await b.call('state')).state; while (st.pending.kind !== 'idle') st = (await b.call('respond', { answer: { index: -1 } })).state; return st; };
+const chainList = (st) => (st.pending.kind === 'chain' ? st.pending.activatable.map((a) => ({ code: a.code, loc: a.loc, seq: a.seq })) : st.pending.kind);
+
+// Other cards in the hand and the Set places of the player who is not asked.
+scenarios.forkCards = async (out) => {
+  const b = startBridge();
+  await b.readyP;
+  const mirrorForce = 44095762, jarOfGreed = 83968380, sevenTools = 3819470, manEater = 54652250, necrovalley = 47355498, yami = 59197169;
+  const main = [mirrorForce, sevenTools, manEater, necrovalley, 46986414, 46986414, 5053103];
+  const board = [...hand([89631139, 423705]), { code: jarOfGreed, loc: 8, seq: 2, pos: 10 }, { code: 70781052, loc: 4, seq: 1, pos: 8 }, { code: yami, loc: 8, seq: 5, pos: 10 }];
+  await b.call('init', { seed: 3, attackFirstTurn: true, players: [{ startingHand: 0, main: ten, board: [{ code: 5053103, loc: 4, seq: 0, pos: 1 }] }, { startingHand: 0, main, board }] });
+  await toIdle(b);
+  const before = await everything(b);
+  const cards = [at(1, 2, 0, 46986414), at(1, 8, 2, mirrorForce), at(1, 4, 1, manEater), at(1, 8, 5, necrovalley)];
+  const made = await b.call('fork', { cards });
+  const f = made.session;
+  out.push({ made, was: await hidden(b, 1), is: await hidden(b, 1, f), deck: await deckOf(b, 1, f) });
+  const all = async (s) => { const h = await hidden(b, 1, s); return [...h.hand, ...h.mzone, ...h.szone, ...await deckOf(b, 1, s)].filter(Boolean).sort(); };
+  out.push({ sameCards: same(await all(f), await all()), samePrompt: same((await b.call('state', {}, f)).state, before[0]), duel: same(await everything(b), before) });
+
+  // Between the places alone; a card that is there already; both copies of a card.
+  const among = await b.call('fork', { cards: [at(1, 2, 0, 423705), at(1, 2, 1, 89631139), at(1, 8, 2, jarOfGreed)] });
+  out.push({ among: await hidden(b, 1, among.session), deck: same(await deckOf(b, 1, among.session), before[3]) });
+  const both = await b.call('fork', { cards: [at(1, 2, 0, 46986414), at(1, 2, 1, 46986414)] });
+  out.push({ both: await hidden(b, 1, both.session), third: await refusal(b.call('fork', { cards: [at(1, 2, 0, 46986414), at(1, 2, 1, 46986414), at(1, 4, 1, 46986414)] })) });
+
+  // The attack is answered with the card that is Set there now.
+  for (const session of [undefined, f]) {
+    const s = (await b.call('fork', {}, session)).session;
+    const go = async (answer) => (await b.call('respond', { answer }, s)).state;
+    let st = await go({ action: 'battle' });
+    while (st.pending.kind === 'chain') st = await go({ index: -1 });
+    st = await go({ action: 'attack', index: 0 });
+    const seen = [];
+    for (let i = 0; i < 12 && !st.ended && st.pending.kind === 'chain'; i++) {
+      if (st.pending.player === 1 && st.pending.activatable.length) seen.push(chainList(st));
+      const index = st.pending.player === 1 ? st.pending.activatable.findIndex((a) => a.code === mirrorForce) : -1;
+      st = await go({ index });
+    }
+    out.push({ exchanged: session === f, answers: seen, attacker: (await b.call('snapshot', {}, s)).players[0].mzone[0]?.code ?? null });
+  }
+
+  // With the other options, detached, rewound, and in a fork of a fork.
+  const n = main.length, order = shuffled(n, 4);
+  const deck = await deckOf(b, 1, f), withDecks = { cards, decks: [null, order], seed: 5 };
+  const forms = [await b.call('fork', withDecks), await b.call('fork', { ...withDecks, detach: true }), await b.call('fork', { ...withDecks, detach: true, rewind: true })];
+  const root = forms[2].session;
+  const states = [(await b.call('fork', { detach: true }, root)).session, (await b.call('fork', { detach: true }, root)).session, root];
+  const lines = [];
+  for (const s of [forms[0].session, forms[1].session, ...states]) {
+    const line = [await hidden(b, 1, s), same(await deckOf(b, 1, s), inOrder(deck, order))];
+    await play(b, line, { seed: 6, maxSteps: 60, session: s });
+    lines.push([...line, ...await everything(b, s)]);
+  }
+  const nested = await b.call('fork', { cards: [at(1, 8, 2, sevenTools)] }, f);
+  out.push({ forms: forms.map((x) => x.applied), cards: same(lines[0][0], await hidden(b, 1, f)), order: lines[0][1], same: lines.map((l) => same(l, lines[0])), inOne: await refusal(b.call('fork', { detach: true, cards }, root)),
+    nested: { ...nested, szone: (await hidden(b, 1, nested.session)).szone }, above: (await hidden(b, 1, f)).szone, duel: same(await everything(b), before) });
+
+  // "Set this turn" belongs to the place: a Trap that comes there waits as well, one in another place does not.
+  await b.call('init', { seed: 3, players: [{ startingHand: 0, main: [...hand([423705]).map((c) => c.code), jarOfGreed, ...ten], board: [...hand([sevenTools]), { code: 423705, loc: 8, seq: 0, pos: 10 }] }, { startingHand: 0, main: ten }] });
+  const windows = async (session, st) => {
+    const seen = {};
+    for (let i = 0; i < 30 && st.turn < 3; i++) {
+      if (st.pending.kind === 'chain' && st.pending.player === 0) for (const a of st.pending.activatable) (seen[st.turn] ??= new Set()).add(`${a.code} at ${a.loc}/${a.seq}`);
+      const p = st.pending;
+      st = (p.kind === 'idle' || p.kind === 'chain' ? await b.call('respond', { answer: p.kind === 'idle' ? { action: 'end' } : { index: -1 } }, session) : await b.call('advance', { answerFirst: true }, session)).state;
+    }
+    return Object.fromEntries(Object.entries(seen).map(([turn, set]) => [turn, [...set].sort()]));
+  };
+  let st = await toIdle(b);
+  st = (await b.call('respond', { answer: { action: 'sset', index: 0 } })).state;
+  while (st.pending.player !== 1) st = (await b.call('respond', { answer: { index: -1 } })).state;
+  const szone = (await hidden(b, 0)).szone;
+  const fresh = szone.findIndex((c, seq) => c && seq !== 0);
+  const inFresh = (await b.call('fork', { cards: [at(0, 8, fresh, jarOfGreed)] })).session, inOld = (await b.call('fork', { cards: [at(0, 8, 0, jarOfGreed)] })).session;
+  out.push({ kind: st.pending.kind, szone, fresh, inFresh: await windows(inFresh, st), inOld: await windows(inOld, st) });
+  b.close();
+};
+
+// Cards exchanged in a fork, and a duel that started with them there: the same choices, by place,
+// give the same game. The lists of a prompt may have another order, so choices are made by place.
+scenarios.forkCardsPlay = async (out) => {
+  const place = (c) => `${c.ctrl}/${c.loc}/${c.seq}/${c.desc ?? ''}`;
+  const choices = (p) => {
+    const list = [];
+    const add = (action, cards) => cards.forEach((c, index) => list.push({ key: `${action} ${place(c)}`, answer: { ...(action ? { action } : {}), index } }));
+    if (p.kind === 'idle') for (const [action, cards] of Object.entries({ summon: p.summonable, spsummon: p.spSummon, mset: p.mset, sset: p.sset, activate: p.activatable, repos: p.reposition })) add(action, cards);
+    if (p.kind === 'battle') { add('attack', p.attackable); add('activate', p.activatable); }
+    if (p.toBattle) list.push({ key: 'battle', answer: { action: 'battle' } });
+    if (p.kind === 'chain') { add('', p.activatable); if (!p.forced) list.push({ key: '-', answer: { index: -1 } }); }
+    if (p.toEnd) list.push({ key: 'end', answer: { action: 'end' } });
+    if (p.kind === 'card') {
+      const cards = p.candidates.map((c, i) => ({ key: place(c), i })).sort((x, y) => (x.key < y.key ? -1 : 1)).slice(0, Math.max(p.min, 1));
+      list.push({ key: cards.map((c) => c.key).join(), answer: { indices: cards.map((c) => c.i) } });
+    }
+    return list.sort((x, y) => (x.key < y.key ? -1 : 1));
+  };
+  const cards = [...new Set([...decks.classic.main, ...decks.spellcasters.main])];
+  const type = new Map();
+  const probe = startBridge();
+  await probe.readyP;
+  await probe.call('init', { players: [{ startingHand: 0, main: cards }, { startingHand: 0, main: ten }] });
+  for (const code of cards) type.set(code, (await probe.call('query', { name: 'card', args: { code } })).value.type);
+  probe.close();
+  const monster = (c) => type.get(c) & 1, trapOrSpell = (c) => type.get(c) & 6 && !(type.get(c) & 0x80000);
+  let games = 0, equal = 0, steps = 0, moved = 0;
+  for (let n = 1; n <= 30; n++) {
+    const mix = shuffled(cards.length, n).map((i) => cards[i]);
+    const take = (fits, k) => { const got = mix.filter(fits).slice(0, k); for (const c of got) mix.splice(mix.indexOf(c), 1); return got; };
+    const put = ([m, s1, s2, ...h]) => [{ code: m, loc: 4, seq: 2, pos: 8 }, { code: s1, loc: 8, seq: 1, pos: 10 }, { code: s2, loc: 8, seq: 3, pos: 10 }, ...hand(h)];
+    const now = [...take(monster, 1), ...take(trapOrSpell, 2), ...take(() => true, 4)], then = [...take(monster, 1), ...take(trapOrSpell, 2), ...take(() => true, 4)];
+    // The exchange takes `then` from the Deck; `now` goes to their seats, in the order of the places.
+    const start = (there, deck) => ({ seed: n, attackFirstTurn: true, players: [{ main: decks.classic.main }, { startingHand: 0, main: deck, board: put(there) }] });
+    const results = [];
+    const wanted = [at(1, 4, 2, then[0]), at(1, 8, 1, then[1]), at(1, 8, 3, then[2]), ...then.slice(3).map((c, seq) => at(1, 2, seq, c))];
+    for (const exchanged of [true, false]) {
+      const b = startBridge();
+      await b.readyP;
+      await b.call('init', exchanged ? start(now, [...then, ...mix]) : start(then, [...now, ...mix]));
+      let st = await toIdle(b);
+      let session;
+      if (exchanged) { session = (await b.call('fork', { cards: wanted })).session; moved += 2 * wanted.length; }
+      const rand = rng(n), lines = [];
+      for (let step = 0; step < 120 && !st.ended && st.turn < 9; step++) {
+        const list = choices(st.pending);
+        const c = list.length && list[Math.floor(rand() * list.length)];
+        st = (c ? await b.call('respond', { answer: c.answer, hints: { hold: [0, 1], autorespond: true } }, session) : await b.call('advance', { answerFirst: true, hints: { hold: [0, 1], autorespond: true } }, session)).state;
+        lines.push([c.key, st.turn, st.phase, (await b.call('snapshot', {}, session)).players]);
+      }
+      lines.push(await deckOf(b, 0, session), await deckOf(b, 1, session));
+      steps += lines.length;
+      results.push(lines);
+      b.close();
+    }
+    games++;
+    if (same(...results)) equal++;
+  }
+  out.push({ games, equal, moved, manySteps: steps > 3000 });
+};
+
+// Events, counted uses and applied effects around an exchange, with scripts made for it.
+scenarios.forkCardsEffects = async (out) => {
+  const b = startBridge();
+  await b.readyP;
+  const why = async (cards) => { try { await b.call('fork', { cards }); return 'ok'; } catch (e) { return `${e.code}: ${e.message}`; } };
+  const [sendSet, noted, once, giver] = [44095762, 5053103, 423705, 70781052];
+  const init = (players) => b.call('init', { seed: 3, scriptDirs: [path.join(here, '../fixtures/scripts-cards'), '', 'official'], players: players.map((p) => ({ startingHand: 0, ...p })) });
+  const pass = async (st, session, done) => { for (let i = 0; i < 20 && !done(st); i++) st = (await b.call('respond', { answer: { index: -1 } }, session)).state; return st; };
+  const asked = (player, code) => (st) => st.pending.player === player && st.pending.kind === 'chain' && st.pending.activatable.some((x) => x.code === code);
+
+  // "The card just Set" is the card that is there now. An effect that is noted at the event cannot come.
+  await init([{ main: [noted, 32807846, 46986414], board: hand([85852291, 89631139]) }, { main: ten.slice(6), board: [{ code: sendSet, loc: 8, seq: 0, pos: 10 }] }]);
+  await toIdle(b);
+  let st = await pass((await b.call('respond', { answer: { action: 'sset', index: 0 } })).state, undefined, asked(1, sendSet));
+  const place = (await hidden(b, 0)).szone.findIndex(Boolean);
+  out.push({ asked: chainList(st), noted: await why([at(0, 2, 0, noted)]), other: await why([at(0, 2, 0, 46986414)]) });
+  const f = (await b.call('fork', { cards: [at(0, 8, place, 32807846)] })).session;
+  for (const session of [undefined, f]) {
+    const end = (await b.call('respond', { answer: { index: st.pending.activatable.findIndex((x) => x.code === sendSet) } }, session)).state;
+    await pass(end, session, (x) => x.pending.kind === 'idle');
+    const mine = (await b.call('snapshot', {}, session)).players[0];
+    out.push({ exchanged: session === f, grave: mine.grave.map((c) => c.code), szone: mine.szone.filter(Boolean).length });
+  }
+
+  // A use that was counted (once per turn) does not go with the card to another place.
+  await init([{ main: ten.slice(6) }, { main: ten.slice(6), board: hand([once, 46986414]) }]);
+  st = await pass((await b.call('state')).state, undefined, asked(1, once));
+  await b.call('respond', { answer: { index: 0 } });
+  await toIdle(b);
+  const moved = (await b.call('fork', { cards: [at(1, 2, 0, 46986414), at(1, 2, 1, once)] })).session;
+  const canUse = {};
+  for (const session of [undefined, moved]) {
+    st = (await b.call('respond', { answer: { action: 'end' } }, session)).state;
+    st = await pass(st, session, (x) => x.turn > 1 || asked(1, once)(x));
+    canUse[session ? 'moved' : 'stayed'] = st.turn === 1;
+  }
+  out.push({ canUse });
+
+  // An effect applied to a card, a card of the other player: these stay.
+  await init([{ main: ten.slice(6), board: [{ code: giver, loc: 4, seq: 0, pos: 1 }, { code: 89631139, loc: 4, seq: 1, pos: 8 }] }, { main: [46986414, 46986414], board: hand([26202165, 6480253]) }]);
+  await toIdle(b);
+  const start = [await why([at(1, 2, 0, 46986414)]), await why([at(1, 2, 1, 46986414)])];
+  st = (await b.call('respond', { answer: { action: 'activate', index: 0 } })).state;
+  for (let i = 0; i < 20 && st.pending.kind !== 'idle'; i++) st = (st.pending.kind === 'chain' ? await b.call('respond', { answer: { index: -1 } }) : await b.call('advance', { answerFirst: true })).state;
+  const given = (await hidden(b, 1)).mzone.findIndex(Boolean);
+  out.push({ start, applied: await why([at(1, 2, 0, 46986414)]), other: await why([at(1, 2, 1, 46986414)]), given: await why([at(1, 4, given, 46986414)]), comes: await why([at(1, 2, 1, 26202165), at(1, 2, 0, 6480253)]) });
+  b.close();
+};
+
+// `cards` that cannot be: an error each, no process, and the duel as before.
+scenarios.forkCardsRefused = async (out) => {
+  const b = startBridge(null, { openFiles: 32 });
+  await b.readyP;
+  const why = async (fields, session) => { try { await b.call('fork', fields, session); return 'ok'; } catch (e) { return `${e.code}: ${e.message}`; } };
+  out.push({ noDuel: await refusal(b.call('fork', { cards: [at(1, 2, 0, 1)] })) });
+  const board = [...hand([89631139, 5318639]), { code: 44095762, loc: 8, seq: 2, pos: 10 }, { code: 70781052, loc: 4, seq: 1, pos: 8 }, { code: 26202165, loc: 4, seq: 3, pos: 1 }, { code: 59197169, loc: 8, seq: 5, pos: 10 }];
+  const main = [55144522, 47355498, 5053103, 5053103, 3819470];
+  await b.call('init', { seed: 3, players: [{ startingHand: 0, main: ten, board: hand([5318639, 32807846, 423705]) }, { startingHand: 0, main, board }] });
+  let st = await toIdle(b);
+  const before = await everything(b);
+  for (const cards of [
+    [at(1, 2, 2, 5053103)], [at(1, 8, 0, 55144522)], [at(1, 1, 0, 5053103)], [at(1, 16, 0, 5053103)], [at(1, 2, 0, 5053103), at(1, 2, 0, 89631139)],
+    [at(1, 2, 0, 46986414)], [at(1, 2, 0, 5053103), at(1, 2, 1, 5053103), at(1, 4, 1, 5053103)],
+    [at(1, 8, 2, 5053103)], [at(1, 8, 2, 47355498)], [at(1, 8, 5, 55144522)], [at(1, 4, 1, 55144522)],
+    [at(1, 4, 3, 5053103)], [at(0, 2, 0, 5053103)],
+  ]) out.push({ cards: cards.map((c) => [c.ctrl, c.loc, c.seq, c.code]), why: await why({ cards }) });
+  const shapes = [1, 'x', {}, [1], [null], [{}], [[1, 2, 0, 5053103]], [{ ...at(1, 2, 0, 5053103), ctrl: 2 }], [{ ...at(1, 2, 0, 5053103), ctrl: -1 }], [{ ...at(1, 2, 0, 5053103), loc: 256 }], [{ ...at(1, 2, 0, 5053103), loc: 258 }],
+    [{ ...at(1, 2, 0, 5053103), seq: 0.5 }], [{ ...at(1, 2, 0, 5053103), seq: 4294967296 }], [{ ...at(1, 2, 0, 5053103), code: '5053103' }], [{ ctrl: 1, loc: 2, seq: 0 }]];
+  const codes = {};
+  for (let round = 0; round < 4; round++) for (const cards of shapes) { const c = await refusal(b.call('fork', { cards })); codes[c] = (codes[c] ?? 0) + 1; }
+  const { pid } = await b.call('hello');
+  const children = execFileSync('ps', ['-A', '-o', 'ppid='], { encoding: 'utf8' }).split('\n').filter((l) => Number(l) === pid).length;
+  out.push({ shapes: shapes.length, codes, children, duel: same(await everything(b), before), none: await b.call('fork', { cards: [], detach: true }) });
+
+  // A target of the chain has to stay, the other cards may go; nothing in the middle of an effect.
+  const hints = { hold: [0], autorespond: true };
+  const activate = (code) => b.call('respond', { answer: { action: 'activate', index: st.pending.activatable.findIndex((a) => a.code === code) }, hints });
+  const until = async (kind, player) => { for (let i = 0; i < 20 && !(st.pending.kind === kind && st.pending.player === player); i++) {
+    if (st.pending.kind === 'chain') st = (await b.call('respond', { answer: { index: -1 }, hints })).state;
+    else { await b.call('autoAnswer'); st = (await b.call('process')).state; }
+  } };
+  st = (await activate(5318639)).state;
+  await until('card', 0);
+  const sees = st.pending.candidates.findIndex((c) => c.loc === 8 && c.seq === 2);
+  const target = { kind: st.pending.kind, why: await why({ cards: [at(1, 2, 0, 5053103)] }) };
+  st = (await b.call('respond', { answer: { indices: [sees] }, hints })).state;
+  await until('chain', 0);
+  out.push({ target, window: [st.pending.kind, st.pending.player, st.chain.length], targeted: await why({ cards: [at(1, 8, 2, 3819470)] }), other: await why({ cards: [at(1, 8, 5, 47355498)] }) });
+  b.close();
+};
+
 // Bad `decks` and `seed`: an error each, no process, no descriptor left (the bridge may open few).
 scenarios.forkBadOptions = async (out) => {
   const b = startBridge(null, { openFiles: 32 });

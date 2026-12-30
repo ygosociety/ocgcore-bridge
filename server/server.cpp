@@ -295,7 +295,7 @@ long Server::load_cards(const json& msg) {
 // between. Forks ignore SIGCHLD, so a detached copy never waits to be reaped.
 // With `detach` and `rewind`, the copy keeps the detached forks made of it as
 // saved states instead of processes (rewind_loop, relay).
-// `seed` and `decks` are checked here, before there is a copy, and applied in it.
+// `cards`, `decks` and `seed` are checked here, before there is a copy, and applied in it.
 json Server::do_fork(const json& msg) {
     const bool child_asks = false; // a fork's prompts take the defaults
     const bool snapshots = msg.value("chainStartSnapshots", false);
@@ -303,13 +303,16 @@ json Server::do_fork(const json& msg) {
     const bool rewind = detach && !is_fork_ && may_rewind_ && heap::begin() && msg.value("rewind", false);
     const auto seed = protocol::parse_seed(msg);
     const DeckOrders decks = protocol::parse_deck_orders(msg);
+    const auto places = protocol::parse_places(msg);
     json applied = json::array();
+    if (!places.empty()) applied.push_back("cards");
     if (decks[0] || decks[1]) applied.push_back("decks");
     if (seed) applied.push_back("seed");
-    if (!applied.empty() && !session_.active()) throw Error("no_duel", "seed and decks need a duel: send init first");
+    if (!applied.empty() && !session_.active()) throw Error("no_duel", "cards, decks and seed need a duel: send init first");
     // The generator never leaves this state: the first random number would not end.
     if (seed && *seed == std::array<uint64_t, 4>{}) throw Error("bad_request", "seed words must not all be 0");
     try {
+        if (!places.empty()) session_.check_places(places);
         if (decks[0] || decks[1]) session_.check_deck_orders(decks);
     } catch (const std::invalid_argument& e) {
         throw Error("bad_request", e.what());
@@ -354,6 +357,7 @@ json Server::do_fork(const json& msg) {
         session_.set_chain_start_snapshots(snapshots);
         if (!asks_) session_.set_ask_hook(nullptr);
         if (seed) session_.reseed(*seed);
+        if (!places.empty()) session_.set_places(places);
         if (decks[0] || decks[1]) session_.set_deck_orders(decks);
         return nullptr; // the new fork answers nothing: its parent replied for it
     }
@@ -541,7 +545,7 @@ std::string Server::relay(const std::string& session, json msg) {
         }
         if (msg.value("type", "") == "fork") {
             const auto given = [&](const char* option) { return msg.contains(option) && !msg[option].is_null(); };
-            if (slash != std::string::npos || !msg.value("detach", false) || msg.value("chainStartSnapshots", false) || given("seed") || given("decks"))
+            if (slash != std::string::npos || !msg.value("detach", false) || msg.value("chainStartSnapshots", false) || given("seed") || given("decks") || given("cards"))
                 throw Error("fork", "a fork made with rewind takes detached forks only, without options");
             const long state = channel->next_state++;
             channel->orders += "+" + std::to_string(state) + " " + std::to_string(it->second.state) + "\n";

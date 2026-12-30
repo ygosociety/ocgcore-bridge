@@ -42,6 +42,8 @@ InitOptions parse_init(const nlohmann::json& msg);
 std::optional<std::array<uint64_t, 4>> parse_seed(const nlohmann::json& msg);
 // fork's "decks": [order of player 0 or null, order of player 1 or null].
 DeckOrders parse_deck_orders(const nlohmann::json& msg);
+// fork's "cards": [{ctrl, loc, seq, code}, ...].
+std::vector<PlaceCard> parse_places(const nlohmann::json& msg);
 Hints parse_hints(const nlohmann::json& j);
 nlohmann::json answered_json(const std::vector<Answered>& log);
 const char* status_name(AnswerStatus s);

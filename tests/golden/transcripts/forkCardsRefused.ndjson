@@ -1,0 +1,16 @@
+{"noDuel":"no_duel"}
+{"cards":[[1,2,2,5053103]],"why":"bad_request: no card in the hand or on the field at ctrl 1, loc 2, seq 2"}
+{"cards":[[1,8,0,55144522]],"why":"bad_request: no card in the hand or on the field at ctrl 1, loc 8, seq 0"}
+{"cards":[[1,1,0,5053103]],"why":"bad_request: no card in the hand or on the field at ctrl 1, loc 1, seq 0"}
+{"cards":[[1,16,0,5053103]],"why":"bad_request: no card in the hand or on the field at ctrl 1, loc 16, seq 0"}
+{"cards":[[1,2,0,5053103],[1,2,0,89631139]],"why":"bad_request: given twice: ctrl 1, loc 2, seq 0"}
+{"cards":[[1,2,0,46986414]],"why":"bad_request: no card 46986414 left in the Main Deck and the places given, for ctrl 1, loc 2, seq 0"}
+{"cards":[[1,2,0,5053103],[1,2,1,5053103],[1,4,1,5053103]],"why":"bad_request: no card 5053103 left in the Main Deck and the places given, for ctrl 1, loc 4, seq 1"}
+{"cards":[[1,8,2,5053103]],"why":"bad_request: card 5053103 cannot be Set at ctrl 1, loc 8, seq 2"}
+{"cards":[[1,8,2,47355498]],"why":"bad_request: card 47355498 cannot be Set at ctrl 1, loc 8, seq 2"}
+{"cards":[[1,8,5,55144522]],"why":"bad_request: card 55144522 cannot be Set at ctrl 1, loc 8, seq 5"}
+{"cards":[[1,4,1,55144522]],"why":"bad_request: card 55144522 cannot be Set at ctrl 1, loc 4, seq 1"}
+{"cards":[[1,4,3,5053103]],"why":"fork: the card at ctrl 1, loc 4, seq 3 is face-up"}
+{"cards":[[0,2,0,5053103]],"why":"fork: the player who is asked now keeps the cards the prompt was made from"}
+{"shapes":15,"codes":{"bad_request":60},"children":0,"duel":true,"none":{"detached":true,"session":"1"}}
+{"target":{"kind":"card","why":"fork: cards can change places at an idle, battle or chain prompt only, not in the middle of an effect"},"window":["chain",0,1],"targeted":"fork: the card at ctrl 1, loc 8, seq 2 is in a chain or an attack","other":"ok"}

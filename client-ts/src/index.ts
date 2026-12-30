@@ -128,15 +128,16 @@ export class Duel {
    * A copy of this duel in a new process (asks are off in forks: their prompts take the defaults).
    * `detach`: the copy is a session of the bridge process itself, not of this fork: its requests
    * go to it directly and it lives on when this fork is destroyed.
-   * `seed` and `decks`: other random numbers, the Main Decks in another order. Throws when the bridge
-   * does not know them (up to 0.1.7).
+   * `seed`, `decks` and `cards`: other random numbers, the Main Decks in another order, other cards in
+   * a hand and in Set places. Throws when the bridge does not know them (up to 0.1.7).
    */
   async fork(opts: ForkOptions = {}): Promise<Duel> {
     const { session, detached, applied = [] } = await this.call<{ session: string; detached?: boolean; applied?: string[] }>('fork', opts);
     const fork = new Duel(this.bridge, detached || !this.session ? session : `${this.session}/${session.split('/').pop()}`);
-    if ((opts.seed != null && !applied.includes('seed')) || (opts.decks?.some(Boolean) && !applied.includes('decks'))) {
+    const given = { seed: opts.seed != null, decks: opts.decks?.some(Boolean), cards: opts.cards?.length };
+    if (Object.entries(given).some(([name, on]) => on && !applied.includes(name))) {
       await fork.destroy();
-      throw new BridgeError('fork', 'this bridge does not know the fork options seed and decks');
+      throw new BridgeError('fork', 'this bridge does not know the fork options seed, decks and cards');
     }
     return fork;
   }

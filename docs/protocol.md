@@ -486,7 +486,7 @@ Two formats:
 
 A fork is a copy of the process at that moment (the duel, the scripts' Lua states, the queues,
 the loop guards), copy-on-write, driven with the same requests plus `session`. The duel it was
-forked from does not move. Options: `chainStartSnapshots` (default false), `seed` and `decks` (below),
+forked from does not move. Options: `chainStartSnapshots` (default false), `seed`, `decks` and `cards` (below),
 `detach` and `rewind` (below). Forks never ask (their
 ask-kind prompts get the defaults); they keep the duel's `events` settings, and their events carry
 their `session`. A fork of a fork is `"<parent>/<child>"`. `destroy` with a
@@ -543,6 +543,57 @@ over no `deckTop` message tells the new top card.
 Anything else that is not as above is a `bad_request`, and `no_duel` comes before `init`. After an error
 there is no fork.
 
+#### `cards`
+
+Other cards in the hand and the Set cards of the player who is not asked now:
+
+```json
+{"id":22,"type":"fork","cards":[{"ctrl":1,"loc":2,"seq":0,"code":46986414},{"ctrl":1,"loc":8,"seq":2,"code":44095762}]}
+{"id":22,"ok":true,"result":{"applied":["cards"],"session":"6"}}
+```
+
+Each entry names a place and the card to be there: `ctrl`, `loc` (2 the hand, 4 a Monster Zone, 8 a
+Spell & Trap Zone, its `seq` 5 the Field Zone), `seq`, and the card's `code` (as in the Deck list). It is
+an **exchange**: the card comes from one of the other places given or from the player's Main Deck, and
+the cards that no place asks for go to the seats in the Main Deck that become free. So the player has
+the same cards as before, and a code can be given only as often as it is there. Of several copies, one
+in the places given is taken first, then the one nearest the bottom of the Deck. A place that is not
+given, or that has that card already, does not change.
+
+A card is in its new place as if it had been there all along: it has its own effects, and no use of them
+is counted. The place keeps its position, the turn the card was Set or drawn, and what the event that
+can be answered now says of it ("a card was Set"). What was counted before (the Normal Summon of the
+turn, the names activated) stays. No message or event is sent.
+
+With other options: `cards` first, then `decks` (its `seq` numbers mean the Deck after the exchange),
+and `seed` for what comes after. It goes with `detach`, with `rewind: true` and in a fork of an ordinary
+fork, like the other two; `applied` then has `"cards"` first. A bridge that does not know it makes an
+ordinary fork without it in `applied`.
+
+`bad_request`:
+
+- a place with no card, or given twice;
+- a code that is not left in the Main Deck and the places given;
+- a card that cannot be Set there: only a monster in a Monster Zone, a Spell or Trap in a Spell & Trap
+  Zone, and a Field Spell in the Field Zone and nowhere else.
+
+`fork`, when it cannot be done now:
+
+- at another prompt than `idle`, `battle` or `chain`, or in the middle of an effect;
+- a place of the player who is asked: the prompt was made from those cards;
+- a card that has to move and is more than a face-down card in its place: it is face-up or revealed,
+  belongs to the other player, is not a Main Deck card, has counters, is equipped, a target, attacked, or
+  a link of the chain, is remembered by an effect, or has an effect applied to it (also one that was
+  added to it, such as "cannot be activated this turn");
+- a card in the hand with an effect that the engine notes when its event happens (a mandatory one, or
+  "when ... you can" as a Quick Effect), while that event can be answered. Optional triggers in the hand
+  and all other effects are looked at when the player is asked.
+
+The prompt that is open is not made again. Its player's choices do not depend on what the other
+player's face-down cards are, but a card's own script could make them so. A script that remembers a card
+in a variable of its own is not seen. When a card is picked at random from cards that changed places,
+the pick is as random as before, but can be another card than in a duel that started with them there.
+
 #### `detach`
 
 `detach: true` makes the copy a session of the process that received the request instead:
@@ -576,7 +627,7 @@ saved states of its one process instead of processes:
 They are used like any detached fork and give the same replies. Making one and going back to
 another costs a copy of the memory pages that differ, not a process: for a search with many short
 lines. They share a process, so they run one at a time, and all of them end if it does. Forks of
-such a fork must be detached and take no options (no `seed` or `decks` either: give them to the fork
+such a fork must be detached and take no options (no `seed`, `decks` or `cards` either: give them to the fork
 itself), and none of them takes `init` or `loadCards`
 (`fork` error otherwise). `exit` with a `session` ends that session only.
 

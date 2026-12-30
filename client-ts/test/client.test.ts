@@ -169,6 +169,24 @@ test('a fork with other random numbers and its Decks in another order', { skip }
   }
 });
 
+test('a fork with another card in the other player\'s hand', { skip }, async () => {
+  const b = await start();
+  try {
+    const st = await b.init(duel());
+    const ctrl = 1 - st.pending!.player;
+    const hand = async (d: { snapshot: typeof b.snapshot }) => (await d.snapshot())[ctrl].hand.map((c) => c!.code);
+    const { code } = await b.query<{ code: number }>('fieldCard', { ctrl, loc: 1, seq: 0 });
+    const before = await hand(b);
+    const f = await b.fork({ cards: [{ ctrl, loc: 2, seq: 0, code }] });
+    assert.deepEqual(await hand(f), [code, ...before.slice(1)]);
+    assert.deepEqual(await hand(b), before);
+    await assert.rejects(b.fork({ cards: [{ ctrl, loc: 2, seq: 60, code }] }), (e: unknown) => e instanceof BridgeError && e.code === 'bad_request');
+    await f.destroy();
+  } finally {
+    b.close();
+  }
+});
+
 test('asks go to onAsk', { skip }, async () => {
   const asks: AskRequest[] = [];
   const b = await start({

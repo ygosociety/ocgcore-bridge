@@ -1,0 +1,8 @@
+{"made":{"applied":["cards"],"session":"1"},"was":{"hand":[89631139,423705],"mzone":[null,70781052,null,null,null,null,null],"szone":[null,null,83968380,null,null,59197169,null,null]},"is":{"hand":[46986414,423705],"mzone":[null,54652250,null,null,null,null,null],"szone":[null,null,44095762,null,null,47355498,null,null]},"deck":[83968380,3819470,70781052,59197169,46986414,89631139,5053103]}
+{"sameCards":true,"samePrompt":true,"duel":true}
+{"among":{"hand":[423705,89631139],"mzone":[null,70781052,null,null,null,null,null],"szone":[null,null,83968380,null,null,59197169,null,null]},"deck":true}
+{"both":{"hand":[46986414,46986414],"mzone":[null,70781052,null,null,null,null,null],"szone":[null,null,83968380,null,null,59197169,null,null]},"third":"bad_request"}
+{"exchanged":false,"answers":[[{"code":83968380,"loc":8,"seq":2}],[{"code":83968380,"loc":8,"seq":2}]],"attacker":5053103}
+{"exchanged":true,"answers":[[{"code":44095762,"loc":8,"seq":2}]],"attacker":null}
+{"forms":[["cards","decks","seed"],["cards","decks","seed"],["cards","decks","seed"]],"cards":true,"order":true,"same":[true,true,true,true,true],"inOne":"fork","nested":{"applied":["cards"],"session":"1/2","szone":[null,null,3819470,null,null,47355498,null,null]},"above":[null,null,44095762,null,null,47355498,null,null],"duel":true}
+{"kind":"chain","szone":[423705,3819470,null,null,null,null,null,null],"fresh":1,"inFresh":{"2":["83968380 at 8/1"]},"inOld":{"1":["83968380 at 8/0"],"2":["83968380 at 8/0"]}}

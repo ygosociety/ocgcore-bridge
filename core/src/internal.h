@@ -12,3 +12,5 @@
 #include "field.h"
 #include "effect.h"
 #include "card.h"
+#include "group.h"
+#include "interpreter.h"

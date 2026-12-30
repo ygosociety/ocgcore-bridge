@@ -320,6 +320,11 @@ export interface ForkOptions {
    * once, by its `seq` now, in draw order (the first is the top card). Not in the middle of an effect.
    */
   decks?: [number[] | null, number[] | null];
+  /**
+   * Other cards in the hand (`loc` 2) and the Set cards (4, 8) of the player who is not asked now, by an
+   * exchange with that player's Main Deck. Done before `decks`.
+   */
+  cards?: Array<{ ctrl: number; loc: number; seq: number; code: number }>;
 }
 
 export interface SnapshotCard {

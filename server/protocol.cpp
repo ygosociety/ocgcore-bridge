@@ -140,6 +140,21 @@ DeckOrders parse_deck_orders(const json& msg) {
     return out;
 }
 
+std::vector<PlaceCard> parse_places(const json& msg) {
+    std::vector<PlaceCard> out;
+    if (!msg.contains("cards") || msg["cards"].is_null()) return out;
+    if (!msg["cards"].is_array()) throw Error("bad_request", "cards must be an array of {ctrl, loc, seq, code}");
+    for (const auto& c : msg["cards"]) {
+        const auto number = [&](const char* key, uint64_t max) {
+            if (!c.is_object() || !c.contains(key) || !c[key].is_number_unsigned() || c[key].get<uint64_t>() > max)
+                throw Error("bad_request", "cards must be an array of {ctrl, loc, seq, code}, all non-negative integers");
+            return c[key].get<uint64_t>();
+        };
+        out.push_back({static_cast<uint8_t>(number("ctrl", 1)), static_cast<uint8_t>(number("loc", 0xff)), static_cast<uint32_t>(number("seq", 0xffffffff)), static_cast<uint32_t>(number("code", 0xffffffff))});
+    }
+    return out;
+}
+
 InitOptions parse_init(const json& msg) {
     InitOptions o;
     if (msg.contains("scripts")) {

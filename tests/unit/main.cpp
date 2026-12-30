@@ -558,6 +558,24 @@ TEST(deck_orders) {
     CHECK(deck(1).empty());
 }
 
+// Cards change places only at a prompt (the golden forkCards scenarios do it).
+TEST(places) {
+    CardDatabase db;
+    CHECK(db.load_ygoprodeck_json(fixture("mini-cards.json"), {}) > 0);
+    Session s(&db, "");
+    const auto refused = [&] {
+        try { s.set_places({{0, LOCATION_HAND, 0, 100}}); } catch (const std::runtime_error&) { return true; }
+        return false;
+    };
+    CHECK(refused());
+    DuelSetup setup;
+    setup.players[0].starting_hand = setup.players[1].starting_hand = 0;
+    setup.players[0].main = {100, 400};
+    s.start(setup);
+    CHECK(refused());
+    CHECK_EQ(s.query("fieldCard", {{"ctrl", 0}, {"loc", LOCATION_DECK}, {"seq", 1}})["code"].get<uint32_t>(), 100u);
+}
+
 TEST(message_names) {
     CHECK_EQ(std::string(message_name(MSG_MOVE)), std::string("move"));
     CHECK_EQ(std::string(message_name(MSG_NEW_TURN)), std::string("newTurn"));
