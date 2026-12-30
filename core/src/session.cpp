@@ -459,7 +459,7 @@ void Session::add_board(const PlayerSetup& p, uint8_t team) {
 }
 
 // A puzzle script: the file as given, else under the scripts directory. The
-// cards it places replace deck_codes_ (the announce default's preferences).
+// cards it places replace deck_codes_ (what the announce default looks at first).
 void Session::load_puzzle(const std::string& file) {
     fs::path p(file);
     std::ifstream f(p, std::ios::binary);

@@ -5,7 +5,7 @@ License, version 3 or (at your option) any later version. See LICENSE.
 This program links and uses:
 - edo9300/ygopro-core (https://github.com/edo9300/ygopro-core), AGPL-3.0-or-later; based on
   Fluorohydride's YGOPro core (https://github.com/Fluorohydride/ygopro-core, MIT). Fetched at the
-  commit pinned in CMakeLists.txt.
+  commit pinned in CMakeLists.txt and built with the changes in patches/ygopro-core.
 - Lua (bundled with ygopro-core), MIT. Copyright (C) 1994-2025 Lua.org, PUC-Rio.
 - nlohmann/json 3.11.3 (https://github.com/nlohmann/json), MIT. Copyright (c) 2013-2022 Niels
   Lohmann.

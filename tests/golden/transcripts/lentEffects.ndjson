@@ -1,0 +1,5 @@
+{"name":"endPhase","duelsEach":20,"plays":12,"ended":0,"last":{"turn":2,"prompt":"idle","told":[],"field":[[[85087012,1]],[]],"grave":[[55144522],[]]}}
+{"name":"chainEnd","duelsEach":20,"plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[],"field":[[[85087012,1]],[]],"grave":[[55144522],[]]}}
+{"name":"faceDown","duelsEach":20,"plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[24],"field":[[[85087012,8]],[]],"grave":[[55144522,55144522],[]]}}
+{"name":"replaced","duelsEach":20,"plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[24],"field":[[[85087012,1]],[]],"grave":[[55144522,55144522],[]]}}
+{"name":"negated","duelsEach":20,"plays":12,"ended":0,"last":{"turn":1,"prompt":"idle","told":[],"field":[[[85087012,1]],[]],"grave":[[55144522],[5053103,77414722]]}}

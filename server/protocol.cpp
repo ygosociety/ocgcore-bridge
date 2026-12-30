@@ -216,6 +216,12 @@ InitOptions parse_init(const json& msg) {
         if (r.contains("applyLingering")) o.responder.apply_lingering = r["applyLingering"].get<bool>();
         if (r.contains("effectYesNoRepeatLimit")) o.responder.effectyn_repeat_limit = r["effectYesNoRepeatLimit"].get<int>();
         if (r.contains("manual")) o.responder.manual_msgs = kinds(r["manual"], "responder.manual");
+        if (r.contains("defaultsVersion") && !r["defaultsVersion"].is_null()) {
+            const json& v = r["defaultsVersion"];
+            if (!v.is_number_unsigned() || v.get<uint64_t>() < 1 || v.get<uint64_t>() > static_cast<uint64_t>(kDefaultsVersion))
+                throw Error("bad_request", "responder.defaultsVersion must be 1 to " + std::to_string(kDefaultsVersion));
+            o.responder.defaults_version = v.get<int>();
+        }
         if (r.contains("defaults")) {
             if (!r["defaults"].is_object()) throw Error("bad_request", "responder.defaults must map prompt kinds to answers");
             for (const auto& [kind, answer] : r["defaults"].items()) {

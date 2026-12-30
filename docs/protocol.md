@@ -84,11 +84,13 @@ Any request may carry `"session": "<id>"` to address a fork (see `fork`).
 
 ```json
 {"id":1,"type":"hello"}
-{"id":1,"ok":true,"result":{"cards":14759,"cdb":true,"fork":false,"pid":4242,"protocol":1,"queries":["card","chain","fieldCard"],"version":"0.1.3"}}
+{"id":1,"ok":true,"result":{"cards":14759,"cdb":true,"fork":false,"pid":4242,"protocol":1,"queries":["card","chain","declarable","fieldCard"],"version":"0.1.9","defaultsVersion":2}}
 ```
 
 `cdb`: .cdb databases are supported (built with SQLite). `cards`: cards loaded. `fork`: this
 process is a fork. `pid`: its process id. `queries`: the names `query` answers.
+`defaultsVersion`: the highest `init.responder.defaultsVersion` it knows; absent up to 0.1.8, which ignores
+that option.
 
 ### `loadCards`
 
@@ -157,6 +159,7 @@ that become monsters and type bits the list lacks; without a setcodes entry for 
 | `applyLingering` | false | a forced `chain` window that lists a `lingering` entry (a continuous effect the game applies now, e.g. a Mulcharmy's End Phase shuffle) is answered with its first one (the engine's list order) while processing, so it never reaches the caller as a decision; the window comes back with whatever else it had; at most 64 answers per processing step |
 | `effectYesNoRepeatLimit` | 8 | the very same `effectYesNo` prompt answered yes this many times in one turn is answered no (a script loop guard) |
 | `manual` | `[]` | prompt kinds never answered automatically (left pending, as a decision point is; `"*"` = every in-effect kind) |
+| `defaultsVersion` | 1 | which built-in defaults: 1 = those of up to 0.1.8, 2 = see "Defaults, version 2" |
 | `defaults` | `{}` | replacement defaults: `{ "<kind>": <answer> }`, a fixed answer (below) used when it is legal for the prompt, else the built-in default. Decision points too: `{ "chain": { "index": -1 } }` passes every chain window it can |
 
 Sending `ask` kinds that the default would answer anyway costs one round trip per prompt; a caller
@@ -215,7 +218,7 @@ A CardRef is `{ code, ctrl, loc, seq, pos }`.
 
 | kind | Answer |
 |---|---|
-| any | `{ "raw": "<hex>" }` or `{ "i32": n }`: response bytes as they are (not checked) |
+| any | `{ "raw": "<hex>" }` or `{ "i32": n }`: response bytes as they are (not checked, but for `announceCard` with `defaultsVersion` 2) |
 | `idle` | `{ "action": "summon" \| "spsummon" \| "repos" \| "mset" \| "sset" \| "activate", "index": n }`, `{ "action": "battle" \| "end" \| "shuffle" }` |
 | `battle` | `{ "action": "activate" \| "attack", "index": n }`, `{ "action": "main2" \| "end" }` |
 | `chain` | `{ "index": n }`, `-1` passes (not when `forced`) |
@@ -229,7 +232,7 @@ A CardRef is `{ code, ctrl, loc, seq, pos }`.
 | `counter` | `{ "counts": [..] }` per candidate, adding up to `count` |
 | `sortCard`, `sortChain` | `{ "order": [..] }`, or `{ "order": null }` for the engine's order |
 | `announceRace`, `announceAttribute` | `{ "value": bits }` (exactly `count` of `available`) |
-| `announceCard` | `{ "code": n }` |
+| `announceCard` | `{ "code": n }` (`query` `declarable` tells which codes fit) |
 | `announceNumber` | `{ "index": n }` |
 | `rps` | `{ "hand": 1 \| 2 \| 3 }` |
 
@@ -303,6 +306,34 @@ Before the built-in default, in this order: the hints, the ask hook (`ask` kinds
 `hints.ask`), a hold (`holdKinds` of the `hints.hold` players), a replacement default
 (`responder.defaults`, then one registered in C++). `place`, `disfield`, `tribute`, `card` and
 `sum` go on to the ask hook only when no hint applied. [extending.md](extending.md) has examples.
+
+#### Defaults, version 2
+
+With `init.responder.defaultsVersion: 2` the defaults do not depend on the order of a Deck or on cards the
+player has not seen. Without the option, or with 1, all answers are those of 0.1.8. Default answers are
+not part of what a caller sends, so a duel is played again from its requests only with the same number:
+store it with the duel, and leave duels stored without one at 1. (A duel from before 0.1.9 can still go
+another way where one of the fixes of 0.1.9 applies: see [CHANGELOG.md](../CHANGELOG.md).) Forks keep the number of their duel. A
+number the server does not know is a `bad_request`. What is different with 2:
+
+- `announceCard`: the lowest code the filter accepts among the player's own cards at the start (Main and
+  Extra Deck, board) and the cards open to both (face-up cards, Graveyards, Xyz materials), else among all
+  known cards. When no known card fits, the prompt stays open (status `none`); version 1 answers 0, which
+  the engine refuses.
+- `card`, `unselectCard`, `tribute`, `sum`: candidates in a Deck, in an Extra Deck or in the player's own
+  hand are taken in the order of their codes, not of their places. Of copies with the same code it is the
+  one the engine numbered first, so the same one after a shuffle; in a duel that was given its cards in
+  another order it can be another copy. Between piles, and for cards anywhere else, the order of the
+  list counts. Cards in the other player's hand go by place, as the player may not know them.
+- `sortCard`: the cards of a Deck are put in the order of their codes, the lowest first (at the top of the
+  Deck, or first of those at its bottom), copies as above.
+- An answer to `announceCard` (from `respond`, `encode`, an ask or `defaults`; also as `raw`) has to fit the
+  filter and be a known card. Else it is an `illegal_answer` and the prompt stays open. Version 1 passes
+  every number on, and the engine takes some that are no card.
+
+The other kinds have the same defaults in both. `sortChain` keeps the engine's order: the engine asks it
+only for the order of several costs of one attack, which no Deck has a part in. `counter` lists cards on the
+field only.
 
 #### Hints
 
@@ -411,6 +442,7 @@ A named query: `args` in, `value` out. Built in:
 | `card` | `{ code }` | the card's data as loaded (`type`, `atk`, `def`, `level`, `race`, `attribute`, scales, `linkMarker`, `setcodes`, `alias`), or `null` |
 | `fieldCard` | `{ ctrl, loc, seq }` | the card at that place now: `code`, `alias`, place, `pos`, `owner`, `type`, and in a Monster Zone its current `atk`, `def`, `level`, `rank`, `link`, `attribute`, `race`, `overlay`; `null` when empty |
 | `chain` | | the chain's cards where they are now (`{ code, ctrl, loc, seq, desc }` per link) |
+| `declarable` | `{ codes }` | those of `codes` that the pending `announceCard` prompt takes as an answer, in the order given; a `bad_request` at another prompt. The filter can be built from cards only that player knows, so give the reply only to the player who is asked |
 
 `card` works before `init`. A server built on the server library adds its own
 ([extending.md](extending.md)); `hello.queries` lists them. Errors: `unknown_query`, `bad_request`.

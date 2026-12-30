@@ -1,0 +1,17 @@
+{"code":33423043,"asked":16,"names":[97077563,55144522,5318639,53582587,56120475,72302403,44095762,97268402],"inHand":16}
+{"code":43711255,"asked":16,"names":[97077563,55144522,5318639,53582587,56120475,72302403,44095762,97268402],"inHand":16}
+{"code":15800838,"asked":16,"names":[97077563,55144522,5318639,53582587,56120475,72302403,44095762,97268402],"inHand":16}
+{"fromDeck":[70781052,2460565,70781052,46986414]}
+{"open":{"faceUp":97077563,"faceDown":97077563,"grave":97077563,"banished":97077563,"banishedFaceDown":97077563,"hand":97077563,"material":97077563}}
+{"either":[46986414,89631139]}
+{"status":"answered","kind":"announceCard","opcodes":["0"],"answered":["place","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard","announceCard"]}
+{"tried":[{"answer":{"code":1861629},"held":"held","said":"ok","names":[],"kind":"announceCard"},{"answer":{"raw":"fd671c00"},"held":"held","said":"ok","names":[],"kind":"announceCard"},{"answer":{"code":999999999},"held":"held","said":"ok","names":[999999999],"kind":"chain"},{"answer":{"code":89631139},"held":"held","said":"ok","names":[89631139],"kind":"chain"}]}
+{"defaultsVersion":2}
+{"code":33423043,"asked":16,"names":[2460565],"inHand":0}
+{"code":43711255,"asked":16,"names":[2460565],"inHand":0}
+{"code":15800838,"asked":16,"names":[2460565],"inHand":0}
+{"fromDeck":[2460565,2460565,2460565,2460565]}
+{"open":{"faceUp":423705,"faceDown":2460565,"grave":423705,"banished":423705,"banishedFaceDown":2460565,"hand":2460565,"material":423705}}
+{"either":[46986414,46986414]}
+{"status":"none","kind":"announceCard","opcodes":["0"],"answered":["place"]}
+{"tried":[{"answer":{"code":1861629},"held":"held","said":"illegal_answer: not a card name the prompt takes","names":[],"kind":"announceCard"},{"answer":{"raw":"fd671c00"},"held":"held","said":"illegal_answer: not a card name the prompt takes","names":[],"kind":"announceCard"},{"answer":{"code":999999999},"held":"held","said":"illegal_answer: not a card name the prompt takes","names":[],"kind":"announceCard"},{"answer":{"code":89631139},"held":"held","said":"ok","names":[89631139],"kind":"chain"}]}

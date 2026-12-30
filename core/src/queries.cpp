@@ -3,6 +3,7 @@
 //   card       { code }            the card's data as loaded (null when unknown)
 //   fieldCard  { ctrl, loc, seq }  the card at a place now, with its current stats (null when empty)
 //   chain      {}                  the chain's links, each card where it is now
+//   declarable { codes }           which of these codes the pending announceCard prompt takes
 #include "internal.h"
 
 #include <stdexcept>
@@ -89,6 +90,16 @@ void Session::register_builtin_queries() {
             j["overlay"] = std::move(overlay);
         }
         return j;
+    });
+    register_query("declarable", [](Session& s, const json& args) -> json {
+        if (s.pending_msg_ != MSG_ANNOUNCE_CARD) throw std::invalid_argument("declarable needs a pending announceCard prompt");
+        if (!args.is_object() || !args.contains("codes") || !args["codes"].is_array()) throw std::invalid_argument("codes must be an array of card codes");
+        json out = json::array();
+        for (const auto& c : args["codes"]) {
+            if (!c.is_number_unsigned()) throw std::invalid_argument("codes must be an array of card codes");
+            if (c.get<uint64_t>() <= 0xFFFFFFFFu && s.declarable(c.get<uint32_t>())) out.push_back(c);
+        }
+        return out;
     });
     register_query("chain", [](Session& s, const json&) -> json { return s.chain_cards_now(); });
 }

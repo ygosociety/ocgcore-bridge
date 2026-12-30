@@ -3,7 +3,9 @@
 // caller's hints, the ask hook and holds.
 #include "internal.h"
 
+#include <algorithm>
 #include <cstring>
+#include <tuple>
 
 namespace ocgbridge {
 
@@ -42,7 +44,7 @@ bool Session::answer_by_replacement() {
     if (fixed != responder_.default_answers.end()) {
         std::vector<uint8_t> resp;
         std::string reason;
-        if (encode_answer(pending_buf_, fixed->second, resp, reason)) {
+        if (encode(fixed->second, resp, reason)) {
             submit(resp);
             answer_replaced_ = true;
             return true;
@@ -96,6 +98,32 @@ static bool zone_free(uint32_t flag, const ZoneHint& z) {
     const uint8_t seq = static_cast<uint8_t>(z.seq);
     uint32_t bit = (z.loc == LOCATION_SZONE) ? (1u << (seq + 8)) : (1u << seq);
     return !(bit & flag);
+}
+
+// The order in which the defaults take a prompt's candidates, as indices.
+// Version 1: as listed. Version 2: where the listed cards of a Deck, an Extra
+// Deck or the player's own hand stand, they stand by code (copies by the
+// engine's number of the card); all others keep their place in the list.
+std::vector<size_t> Session::pick_order(const std::vector<CardRef>& cards) const {
+    std::vector<size_t> order(cards.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    if (responder_.defaults_version < 2 || !duel_) return order;
+    auto& field = *static_cast<duel*>(duel_)->game_field;
+    for (uint8_t ctrl = 0; ctrl < 2; ++ctrl)
+        for (const uint8_t loc : { LOCATION_DECK, LOCATION_EXTRA, LOCATION_HAND }) {
+            if (loc == LOCATION_HAND && ctrl != pending_player_) continue; // may be unseen: by place
+            std::vector<size_t> at;
+            std::vector<std::tuple<uint32_t, uint32_t, size_t>> pile;
+            for (size_t i = 0; i < cards.size(); ++i) {
+                if (cards[i].ctrl != ctrl || cards[i].loc != loc) continue;
+                const card* c = field.get_field_card(ctrl, loc, cards[i].seq);
+                at.push_back(i);
+                pile.emplace_back(cards[i].code, c ? c->cardid : 0, i);
+            }
+            std::sort(pile.begin(), pile.end());
+            for (size_t i = 0; i < at.size(); ++i) order[at[i]] = std::get<2>(pile[i]);
+        }
+    return order;
 }
 
 // Runs before_default() and leaves answer_pending() when it answered or held.
@@ -158,7 +186,9 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
             answer_directed_ = bitmask != 0;
             if (bitmask == 0) {
                 uint32_t sum = 0;
-                for (size_t i = 0; i < td.cards.size() && i < 32 && sum < td.min; ++i) {
+                for (size_t i : pick_order(td.cards)) {
+                    if (sum >= td.min) break;
+                    if (i >= 32) continue;
                     bitmask |= (1u << i);
                     sum += td.release[i] ? td.release[i] : 1;
                 }
@@ -219,7 +249,8 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
             BEFORE_DEFAULT();
             SelectCardData sd = parse_select_card_data(buf);
             std::vector<uint8_t> idxs;
-            for (uint32_t k = 0; k < sd.min; ++k) idxs.push_back(static_cast<uint8_t>(k));
+            const auto order = pick_order(sd.candidates);
+            for (uint32_t k = 0; k < sd.min; ++k) idxs.push_back(static_cast<uint8_t>(k < order.size() ? order[k] : k));
             submit(encode_card_indices(idxs));
             return true;
         }
@@ -242,10 +273,14 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                 }
             }
             BEFORE_DEFAULT();
-            if (responder_.sum_solver == SumSolver::Checked)
-                submit(encode_card_indices(solve_select_sum_checked(sd).first));
-            else
-                submit(encode_card_indices(solve_select_sum(sd).first)); // none found: {}
+            std::vector<CardRef> refs;
+            for (const auto& e : sd.select) refs.push_back(e.ref);
+            const auto order = pick_order(refs);
+            SelectSumData in_order = sd;
+            for (size_t i = 0; i < order.size(); ++i) in_order.select[i] = sd.select[order[i]];
+            auto idxs = (responder_.sum_solver == SumSolver::Checked ? solve_select_sum_checked(in_order) : solve_select_sum(in_order)).first; // none found: {}
+            for (auto& i : idxs) i = static_cast<uint8_t>(order[i]);
+            submit(encode_card_indices(idxs));
             return true;
         }
 
@@ -261,7 +296,10 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                 submit(encode_i32(-1));
             } else {
                 std::vector<uint8_t> resp(8);
-                int32_t v[2] = {1, 0};
+                PromptData ud = parse_prompt(buf);
+                if (ud.select_count < ud.cards.size()) ud.cards.resize(ud.select_count);
+                const auto order = pick_order(ud.cards);
+                int32_t v[2] = {1, order.empty() ? 0 : static_cast<int32_t>(order[0])};
                 std::memcpy(resp.data(), v, 8);
                 submit(resp);
             }
@@ -300,12 +338,26 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
             submit(encode_i32(0));
             return true;
 
-        // The engine's own order (a first byte of -1).
+        // The engine's own order (a first byte of -1). In version 2 cards are
+        // sorted as pick_order takes them: one position (int8) per listed card.
         case MSG_SORT_CARD:
-        case MSG_SORT_CHAIN:
+        case MSG_SORT_CHAIN: {
             BEFORE_DEFAULT();
-            submit({ 0xFF });
+            std::vector<uint8_t> resp{ 0xFF };
+            if (pending_msg_ == MSG_SORT_CARD && responder_.defaults_version >= 2) {
+                std::vector<CardRef> refs;
+                const json prompt = prompt_json();
+                for (const auto& c : prompt["candidates"])
+                    refs.push_back({ c["code"], c["ctrl"], c["loc"], c["seq"] });
+                if (refs.size() <= 127) {
+                    const auto order = pick_order(refs);
+                    resp.resize(refs.size());
+                    for (size_t i = 0; i < order.size(); ++i) resp[order[i]] = static_cast<uint8_t>(i);
+                }
+            }
+            submit(resp);
             return true;
+        }
 
         // Counters removed greedily in list order (an int16 per candidate).
         case MSG_SELECT_COUNTER: {
@@ -319,11 +371,15 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
             return true;
         }
 
-        // A card the filter program accepts (announce.cpp).
-        case MSG_ANNOUNCE_CARD:
+        // A card the filter program accepts (announce.cpp). None: version 2 leaves the
+        // prompt to the caller (version 1: code 0, which the engine refuses).
+        case MSG_ANNOUNCE_CARD: {
             BEFORE_DEFAULT();
-            submit(encode_i32(static_cast<int32_t>(pick_declarable_code(buf))));
+            const uint32_t code = pick_declarable_code(buf);
+            if (!code && responder_.defaults_version >= 2) return false;
+            submit(encode_i32(static_cast<int32_t>(code)));
             return true;
+        }
 
         // Rock (a tie repeats the prompt).
         case MSG_ROCK_PAPER_SCISSORS:

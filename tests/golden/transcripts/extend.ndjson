@@ -1,4 +1,4 @@
-{"queries":["card","chain","fieldCard"]}
+{"queries":["card","chain","declarable","fieldCard"]}
 {"card":{"value":{"alias":0,"atk":3000,"attribute":16,"code":89631139,"def":2500,"level":8,"linkMarker":0,"lscale":0,"race":"8192","rscale":0,"setcodes":[221],"type":17}}}
 {"step":0,"kind":"idle","player":0,"answer":{"action":"summon","index":0},"status":"none","answered":["place"],"turn":1,"phase":4}
 {"step":1,"kind":"chain","player":0,"answer":{"index":-1},"status":"none","answered":[],"turn":1,"phase":4}

@@ -309,7 +309,7 @@ test('queries', { skip }, async () => {
   const b = await start();
   try {
     const hello = await b.hello();
-    assert.deepEqual([...hello.queries].sort(), ['card', 'chain', 'fieldCard']);
+    assert.deepEqual([...hello.queries].sort(), ['card', 'chain', 'declarable', 'fieldCard']);
     const card = await b.query<{ code: number; type: number }>('card', { code: 89631139 });
     assert.equal(card.code, 89631139);
     await b.init(duel());

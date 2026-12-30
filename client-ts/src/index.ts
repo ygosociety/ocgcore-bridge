@@ -120,7 +120,7 @@ export class Duel {
   }
   context(player?: number): Promise<PromptContext> { return this.call('context', player === undefined ? {} : { player }); }
   take(queues?: QueueName[]): Promise<Queues> { return this.call('take', queues ? { queues } : {}); }
-  /** A named query (built in: "card", "fieldCard", "chain"; a server of your own adds more). */
+  /** A named query (built in: "card", "fieldCard", "chain", "declarable"; a server of your own adds more). */
   async query<T = unknown>(name: string, args: object = {}): Promise<T> {
     return (await this.call<{ value: T }>('query', { name, args })).value;
   }

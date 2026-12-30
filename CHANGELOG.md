@@ -2,6 +2,38 @@
 
 All notable changes. Versions follow [semver](https://semver.org); 0.x until protocol v1 is settled.
 
+## 0.1.9
+
+### Added
+- `init.responder.defaultsVersion: 2`: default answers that do not depend on the order of a Deck or on
+  cards the player has not seen. Without it (or with 1) every answer is the one of 0.1.8, so a duel
+  recorded with an older version plays again as it was, except where the fixes below apply. Store the
+  number with the duel. With 2:
+  - `announceCard`: the lowest code that fits among the player's own cards at the start and the cards
+    open to both players, else among all known cards; the prompt stays open when no card fits;
+  - `card`, `unselectCard`, `tribute` and `sum`: cards in a Deck, an Extra Deck or the player's own hand
+    are taken by code, not by where they lie;
+  - `sortCard`: cards of a Deck are put in the order of their codes;
+  - an answer to `announceCard` that does not fit the filter, or is no known card, is an
+    `illegal_answer`, and the prompt stays open.
+- `hello` has `defaultsVersion`, the highest one the server knows.
+- Query `declarable { codes }`: which of these codes the pending `announceCard` prompt takes.
+- C++: `ResponderConfig::defaults_version`, `Session::encode`, `Session::declarable`.
+- Golden scenarios `declareName`, `declarable` and `defaultOrder`.
+- CMake option `OCGBRIDGE_PATCH_CORE` (on): builds ygopro-core with the fixes in `patches/ygopro-core`,
+  also when it comes from a folder of your own. The source itself is not changed. A fix that does not
+  fit it stops the configure.
+- Golden scenarios `lentEffects` and `lentEffectsDuel`.
+
+### Fixed
+- A duel could end, and the bridge with it, when effects given until the End Phase ran out: after an
+  extra Pendulum Summon from Solfachord Happiness, Zefraath, Soul Pendulum, Extra Pendulum, Moissa
+  Knight, the Comet General or D/D/D Sky King Zeus Ragnarok, now and then. The same
+  at the end of a chain, when a card is turned face-down or gets another card's effects, and when an
+  activation or a summon is negated; no official card is known to get there.
+- Effects a card copied from another one could stay on it after they should have ended, now and then, when
+  it was turned face-down or left the field.
+
 ## 0.1.8
 
 ### Added
