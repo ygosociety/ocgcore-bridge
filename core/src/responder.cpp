@@ -182,6 +182,11 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                 int i = find_by_loc_seq(td.cards, tz.loc, tz.seq);
                 if (i >= 0 && i < 32) bitmask |= (1u << i);
             }
+            // Too few or too many tributes: the engine would refuse them.
+            uint32_t count = 0, release = 0;
+            for (size_t i = 0; i < td.cards.size() && i < 32; ++i)
+                if (bitmask & (1u << i)) { ++count; release += td.release[i]; }
+            if (count > td.max || release < td.min) bitmask = 0;
             if (bitmask == 0) { BEFORE_DEFAULT(); }
             answer_directed_ = bitmask != 0;
             if (bitmask == 0) {
@@ -239,7 +244,8 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                     if (i >= 0) idxs.push_back(static_cast<uint8_t>(i));
                 }
                 // Only when every named material is a candidate.
-                if (idxs.size() == hints.materials.size() && idxs.size() >= sd.min) {
+                const bool distinct = std::set<uint8_t>(idxs.begin(), idxs.end()).size() == idxs.size();
+                if (idxs.size() == hints.materials.size() && idxs.size() >= sd.min && idxs.size() <= sd.max && distinct) {
                     submit(encode_card_indices(idxs));
                     answer_directed_ = true;
                     return true;

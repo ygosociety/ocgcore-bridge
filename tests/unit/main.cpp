@@ -67,6 +67,24 @@ TEST(hex_roundtrip) {
     CHECK(!from_hex("zz", back));
 }
 
+TEST(idle_reposition) {
+    // Entries of 7 bytes, [code:u32 ctrl:u8 loc:u8 seq:u8]: they have no position, so pos is 0 as in the other lists.
+    W w;
+    w.u8(MSG_SELECT_IDLECMD).u8(0).u32(0).u32(0);
+    w.u32(2).u32(100).u8(0).u8(LOCATION_MZONE).u8(1).u32(46986414).u8(0).u8(LOCATION_MZONE).u8(3);
+    w.u32(1).u32(200).u8(0).u8(LOCATION_HAND).u32(2);
+    w.u32(0).u32(0).u8(1).u8(1).u8(0);
+    IdleData d = parse_idle_data(w.b);
+    CHECK_EQ(d.reposition.size(), size_t(2));
+    CHECK_EQ(d.reposition[0].seq, 1);
+    CHECK_EQ(d.reposition[0].pos, 0);
+    CHECK_EQ(d.reposition[1].code, 46986414u);
+    CHECK_EQ(d.reposition[1].seq, 3);
+    CHECK_EQ(d.reposition[1].pos, 0);
+    CHECK_EQ(d.mset.size(), size_t(1));
+    CHECK_EQ(d.mset[0].code, 200u);
+}
+
 // A real MSG_SELECT_IDLECMD (a turn-1 Main Phase with three Spells in hand).
 TEST(idle_decode) {
     std::vector<uint8_t> buf;
@@ -647,6 +665,96 @@ TEST(queries_registry) {
     CHECK_EQ(s.query("twice", {{"n", 21}}).get<int>(), 42);
     s.unregister_query("twice");
     CHECK(!s.has_query("twice"));
+}
+
+TEST(card_materials_hint) {
+    // A duel at a "pick 1 or 2" prompt (fixtures/pick-scripts), with monsters in Monster Zones 1-4.
+    CardDatabase db;
+    for (uint32_t code = 900101; code <= 900105; ++code) {
+        CardEntry e;
+        e.code = code; e.type = TYPE_MONSTER | (code == 900101 ? TYPE_EFFECT : TYPE_NORMAL); e.level = 4; e.attack = 1000; e.race = 1; e.attribute = 1;
+        db.add(e);
+    }
+    struct Case { std::vector<uint32_t> seqs; bool used; std::vector<uint32_t> sent; };
+    const Case cases[] = {
+        {{3}, true, {3}}, {{2, 4}, true, {2, 4}}, // 1 and 2 cards: as hinted
+        {{2, 3, 4}, false, {1}},                  // more than the prompt takes: the default answer
+        {{3, 3}, false, {1}},                     // one card twice
+    };
+    for (const auto& c : cases) {
+        Session s(&db, fixture("pick-scripts"));
+        s.set_script_dirs({""});
+        s.set_preload_scripts({});
+        DuelSetup d;
+        for (auto& p : d.players) { p.starting_hand = 0; p.main = {900102, 900102, 900102, 900102, 900102}; }
+        for (uint32_t i = 0; i < 5; ++i) {
+            BoardCard b;
+            b.code = 900101 + i; b.loc = LOCATION_MZONE; b.seq = i; b.pos = POS_FACEUP_ATTACK;
+            d.players[0].board.push_back(b);
+        }
+        s.start(d);
+        for (int i = 0; i < 10 && s.pending_buf().size() > 1 && s.pending_buf()[0] != MSG_SELECT_CARD; ++i) {
+            s.submit(s.pending_buf()[0] == MSG_SELECT_IDLECMD ? answer(s.pending_buf(), {{"action", "activate"}, {"index", 0}})
+                                                             : answer(s.pending_buf(), {{"index", -1}}));
+            s.process();
+        }
+        CHECK(s.pending_buf().size() > 1 && s.pending_buf()[0] == MSG_SELECT_CARD);
+        Hints h;
+        for (uint32_t seq : c.seqs) h.materials.push_back({LOCATION_MZONE, seq});
+        std::vector<Answered> log;
+        s.advance(20, h, true, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && log[0].directed == c.used);
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] != MSG_SELECT_CARD);
+        std::vector<uint32_t> gone;
+        const json zones = s.snapshot()[0]["mzone"];
+        for (uint32_t seq = 0; seq < 5; ++seq) if (zones[seq].is_null()) gone.push_back(seq);
+        CHECK(gone == c.sent);
+    }
+}
+
+TEST(tributes_hint) {
+    // A Tribute Summon of a Level 7 monster (2 tributes) or a Level 5 one (1), with monsters in Monster Zones 0-3.
+    CardDatabase db;
+    for (uint32_t code = 900201; code <= 900206; ++code) {
+        CardEntry e;
+        e.code = code; e.type = TYPE_MONSTER | TYPE_NORMAL; e.level = code == 900205 ? 7 : code == 900206 ? 5 : 4; e.attack = 1000; e.race = 1; e.attribute = 1;
+        db.add(e);
+    }
+    struct Case { uint32_t summon; std::vector<uint32_t> seqs; bool used; std::vector<uint32_t> tributed; };
+    const Case cases[] = {
+        {900205, {1, 3}, true, {1, 3}}, {900206, {2}, true, {2}}, // enough: as hinted
+        {900205, {3}, false, {0, 1}},                             // too few: the default answer
+        {900206, {2, 3}, false, {0}},                             // too many
+    };
+    for (const auto& c : cases) {
+        Session s(&db, "");
+        DuelSetup d;
+        for (auto& p : d.players) { p.starting_hand = 0; p.main = {900201, 900201, 900201, 900201, 900201}; }
+        BoardCard h;
+        h.code = c.summon; h.loc = LOCATION_HAND; h.pos = POS_FACEDOWN;
+        d.players[0].board.push_back(h);
+        for (uint32_t i = 0; i < 4; ++i) {
+            BoardCard b;
+            b.code = 900201 + i; b.loc = LOCATION_MZONE; b.seq = i; b.pos = POS_FACEUP_ATTACK;
+            d.players[0].board.push_back(b);
+        }
+        s.start(d);
+        s.submit(answer(s.pending_buf(), {{"action", "summon"}, {"index", 0}}));
+        s.process();
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] == MSG_SELECT_TRIBUTE);
+        Hints hints;
+        for (uint32_t seq : c.seqs) hints.tributes.push_back({LOCATION_MZONE, seq});
+        std::vector<Answered> log;
+        s.advance(20, hints, true, &log);
+        CHECK_EQ(log.size(), size_t(2)); // the tributes, the zone
+        CHECK(!log.empty() && log[0].directed == c.used);
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] != MSG_SELECT_TRIBUTE);
+        std::vector<uint32_t> tributed;
+        const json zones = s.snapshot()[0]["mzone"];
+        for (uint32_t seq = 0; seq < 4; ++seq) if (zones[seq].is_null() || zones[seq]["code"] != 900201 + seq) tributed.push_back(seq);
+        CHECK(tributed == c.tributed);
+    }
 }
 
 TEST(filters_registry) {

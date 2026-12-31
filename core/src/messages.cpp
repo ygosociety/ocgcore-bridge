@@ -44,6 +44,7 @@ IdleData parse_idle_data(const std::vector<uint8_t>& buf) {
     n = read_u32(); d.summonable  = parse_card_refs(p, end, n, 10); p = std::min(p + n * 10, end);
     n = read_u32(); d.sp_summon   = parse_card_refs(p, end, n, 10); p = std::min(p + n * 10, end);
     n = read_u32(); d.reposition  = parse_card_refs(p, end, n, 7);  p = std::min(p + n * 7,  end);
+    for (auto& r : d.reposition) r.pos = 0; // a 7-byte entry ends with seq: no position
     n = read_u32(); d.mset        = parse_card_refs(p, end, n, 10); p = std::min(p + n * 10, end);
     n = read_u32(); d.sset        = parse_card_refs(p, end, n, 10); p = std::min(p + n * 10, end);
     n = read_u32(); d.activatable = parse_card_refs(p, end, n, 19); read_descs(d.activatable, p, end, 19, 10); p = std::min(p + n * 19, end);

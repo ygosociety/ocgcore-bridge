@@ -210,7 +210,7 @@ Every prompt has `msg` (`MSG_*`), `kind`, `player`, `hint` (the `HINT_SELECTMSG`
 | `announceNumber` | 143 | `options` |
 | `rps` | 132 | (none; `player` is the round's step byte) |
 
-A CardRef is `{ code, ctrl, loc, seq, pos }`.
+A CardRef is `{ code, ctrl, loc, seq, pos }` (`pos` is 0 in the `idle` lists: the engine gives none there).
 
 ### Answers
 
@@ -349,6 +349,8 @@ field only.
 | `autorespond` | (default true) false: nothing is answered automatically |
 
 A place hint matches the first candidate at that `loc` / `seq`, whoever controls it.
+Materials that a `card` prompt would refuse (more than `max`, or one card twice) are not used.
+Tributes are not used either when they are more than `max` or their `release` does not reach `min`.
 
 ### The ask hook
 
