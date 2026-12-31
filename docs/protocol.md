@@ -322,8 +322,9 @@ number the server does not know is a `bad_request`. What is different with 2:
 
 - `announceCard`: the lowest code the filter accepts among the cards open to both players (face-up cards,
   Graveyards, materials of face-up Xyz Monsters), else among all known cards. 0.1.9 also took the player's
-  own cards at the start. When no known card fits, the prompt stays open (status `none`); version 1
-  answers 0, which the engine refuses.
+  own cards at the start. A filter that a card builds from hidden cards still limits the choice to those.
+  When no known card fits, the prompt stays open (status `none`); version 1 answers 0, which the engine
+  refuses.
 - `card`, `unselectCard`, `tribute`, `sum`: candidates in a Deck, in an Extra Deck or in the player's own
   hand are taken in the order of their codes, not of their places. Of copies with the same code it is the
   one the engine numbered first, so the same one after a shuffle; in a duel that was given its cards in
