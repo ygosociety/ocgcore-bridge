@@ -95,9 +95,8 @@ const std::set<uint8_t>& in_effect_prompt_msgs() {
 }
 
 static bool zone_free(uint32_t flag, const ZoneHint& z) {
-    const uint8_t seq = static_cast<uint8_t>(z.seq);
-    uint32_t bit = (z.loc == LOCATION_SZONE) ? (1u << (seq + 8)) : (1u << seq);
-    return !(bit & flag);
+    const uint32_t bit = zone_bit(z);
+    return bit && !(bit & flag);
 }
 
 // The order in which the defaults take a prompt's candidates, as indices.
@@ -266,7 +265,7 @@ bool Session::answer_pending(const Hints& hints, bool& held) {
                     int i = find_by_loc_seq(refs, mz.loc, mz.seq);
                     if (i >= 0) idxs.push_back(static_cast<uint8_t>(i));
                 }
-                if (idxs.size() == hints.materials.size()) {
+                if (idxs.size() == hints.materials.size() && select_sum_accepts(sd, idxs)) {
                     submit(encode_card_indices(idxs));
                     answer_directed_ = true;
                     return true;

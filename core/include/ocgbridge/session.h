@@ -140,7 +140,7 @@ struct Hints {
     // SELECT_TRIBUTE: the candidates at these (loc, seq) are the tributes.
     std::vector<ZoneHint> tributes;
     // SELECT_CARD / SELECT_SUM: these (loc, seq) are the cards to pick; used only
-    // when every one of them is a candidate.
+    // when every one of them is a candidate (SELECT_SUM: and they make the sum).
     std::vector<ZoneHint> materials;
     // SELECT_CARD: the candidate at this (loc, seq) (an attack target).
     std::optional<ZoneHint> attack_target;

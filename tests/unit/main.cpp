@@ -235,6 +235,27 @@ TEST(select_sum) {
     CHECK(ok);
 }
 
+TEST(select_card_and_sum_positions) {
+    // Each entry's place is [ctrl:u8 loc:u8 seq:u32 pos:u32].
+    W c;
+    c.u8(MSG_SELECT_CARD).u8(0).u8(0).u32(1).u32(1).u32(1).u32(100).loc_info(1, LOCATION_MZONE, 2, POS_FACEUP_DEFENSE);
+    SelectCardData cd = parse_select_card_data(c.b);
+    CHECK_EQ(cd.candidates.size(), size_t(1));
+    CHECK_EQ(cd.candidates[0].seq, 2);
+    CHECK_EQ(cd.candidates[0].pos, POS_FACEUP_DEFENSE);
+    W s;
+    s.u8(MSG_SELECT_SUM).u8(0).u8(0).u32(8).u32(1).u32(1);
+    s.u32(1).u32(100).loc_info(1, LOCATION_MZONE, 3, POS_FACEUP_ATTACK).u32(4);
+    s.u32(2).u32(101).loc_info(0, LOCATION_MZONE, 1, POS_FACEDOWN_DEFENSE).u32(4).u32(102).loc_info(0, LOCATION_HAND, 4, POS_FACEDOWN).u32(4);
+    SelectSumData sd = parse_select_sum_data(s.b);
+    CHECK_EQ(sd.must_select.size(), size_t(1));
+    CHECK_EQ(sd.must_select[0].ref.pos, POS_FACEUP_ATTACK);
+    CHECK_EQ(sd.select.size(), size_t(2));
+    CHECK_EQ(sd.select[0].ref.pos, POS_FACEDOWN_DEFENSE);
+    CHECK_EQ(sd.select[1].ref.seq, 4);
+    CHECK_EQ(sd.select[1].ref.pos, POS_FACEDOWN);
+}
+
 TEST(select_sum_fewest_first) {
     // The exact solver prefers fewer cards: the single 8 rather than 4 + 4.
     auto buf = sum_msg(false, 8, 1, 3, {4, 4, 8});
@@ -286,6 +307,20 @@ TEST(place) {
     CHECK(!ok); CHECK_EQ(why, std::string("zone not available"));
     answer(w.b, {{"places", json::array()}}, &ok, &why);
     CHECK(!ok); CHECK_EQ(why, std::string("wrong number of zones"));
+}
+
+TEST(place_hint_outside_the_zones) {
+    // No such zone: the first free one, as without a hint. 0x3: own Monster Zones 0-1 are taken.
+    for (uint32_t loc : {uint32_t(LOCATION_MZONE), uint32_t(LOCATION_SZONE)})
+        for (uint32_t seq : {8u, 23u, 31u, 32u, 40u, 99u, 255u, 256u, 259u, 0xffffffffu}) {
+            ZoneHint z{loc, seq};
+            CHECK(place_response(0, 1, 0x3, &z) == std::vector<uint8_t>({0, LOCATION_MZONE, 2}));
+        }
+    ZoneHint seven{LOCATION_MZONE, 7};
+    CHECK(place_response(0, 1, 0x3, &seven) == std::vector<uint8_t>({0, LOCATION_MZONE, 2}));
+    ZoneHint emz{LOCATION_MZONE, 6}, pendulum{LOCATION_SZONE, 7};
+    CHECK(place_response(0, 1, 0x3, &emz) == std::vector<uint8_t>({0, LOCATION_MZONE, 6}));
+    CHECK(place_response(0, 1, 0x3, &pendulum) == std::vector<uint8_t>({0, LOCATION_SZONE, 7}));
 }
 
 TEST(small_prompts) {
@@ -663,6 +698,113 @@ TEST(filters_registry) {
     s.set_script_dirs({"", "custom"});
     CHECK_EQ(s.script_dirs().size(), static_cast<size_t>(2));
     CHECK(s.preload_scripts() == default_preload_scripts());
+}
+
+// A duel at a "total Level 8" prompt (fixtures/sum-scripts): Levels 4, 3, 5 and 4 in Monster Zones 1-4.
+static CardDatabase sum_duel_cards() {
+    CardDatabase db;
+    uint32_t code = 900001;
+    for (uint32_t level : {1u, 4u, 3u, 5u, 4u}) {
+        CardEntry e;
+        e.code = code++; e.type = TYPE_MONSTER | (level == 1 ? TYPE_EFFECT : TYPE_NORMAL); e.level = level; e.attack = 1000; e.race = 1; e.attribute = 1;
+        db.add(e);
+    }
+    return db;
+}
+
+static bool to_sum_prompt(Session& s) {
+    s.set_script_dirs({""});
+    s.set_preload_scripts({});
+    DuelSetup d;
+    for (auto& p : d.players) { p.starting_hand = 0; p.main = {900002, 900002, 900002, 900002, 900002}; }
+    for (uint32_t i = 0; i < 5; ++i) {
+        BoardCard c;
+        c.code = 900001 + i; c.loc = LOCATION_MZONE; c.seq = i; c.pos = POS_FACEUP_ATTACK;
+        d.players[0].board.push_back(c);
+    }
+    s.start(d);
+    for (int i = 0; i < 10 && s.pending_buf().size() > 1 && s.pending_buf()[0] != MSG_SELECT_SUM; ++i) {
+        const uint8_t t = s.pending_buf()[0];
+        std::vector<uint8_t> r = t == MSG_SELECT_IDLECMD ? answer(s.pending_buf(), {{"action", "activate"}, {"index", 0}})
+                                                         : answer(s.pending_buf(), {{"index", -1}});
+        if (r.empty()) return false;
+        s.submit(r);
+        s.process();
+    }
+    return s.pending_buf().size() > 1 && s.pending_buf()[0] == MSG_SELECT_SUM;
+}
+
+static uint32_t monster_at(Session& s, size_t seq) {
+    const json c = s.snapshot()[0]["mzone"][seq];
+    return c.is_null() ? 0 : c["code"].get<uint32_t>();
+}
+
+static size_t monsters_left(Session& s) {
+    size_t n = 0;
+    for (size_t seq = 0; seq < 5; ++seq) if (monster_at(s, seq)) ++n;
+    return n;
+}
+
+TEST(sum_materials_hint) {
+    const CardDatabase db = sum_duel_cards();
+    const std::string scripts = fixture("sum-scripts");
+    {
+        // 3 + 5: the hinted cards are sent.
+        Session s(&db, scripts);
+        CHECK(to_sum_prompt(s));
+        Hints h;
+        h.materials = {{LOCATION_MZONE, 2}, {LOCATION_MZONE, 3}};
+        std::vector<Answered> log;
+        s.advance(20, h, true, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && log[0].directed);
+        CHECK_EQ(monsters_left(s), size_t(3));
+        CHECK_EQ(monster_at(s, 2), 0u);
+        CHECK_EQ(monster_at(s, 3), 0u);
+    }
+    {
+        // 4 + 3 is not 8: the default answer, once, and the duel goes on.
+        Session s(&db, scripts);
+        CHECK(to_sum_prompt(s));
+        Hints h;
+        h.materials = {{LOCATION_MZONE, 1}, {LOCATION_MZONE, 2}};
+        std::vector<Answered> log;
+        s.advance(20, h, true, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && !log[0].directed);
+        CHECK_EQ(monsters_left(s), size_t(3));
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] != MSG_SELECT_SUM);
+    }
+    {
+        // With the prompt kind held for the player, it is left to them.
+        Session s(&db, scripts);
+        s.responder().hold_msgs.insert(MSG_SELECT_SUM);
+        CHECK(to_sum_prompt(s));
+        Hints h;
+        h.materials = {{LOCATION_MZONE, 1}, {LOCATION_MZONE, 2}};
+        h.hold_players = 1;
+        CHECK(s.auto_answer(h) == AnswerStatus::Held);
+    }
+}
+
+TEST(place_hint_in_a_duel) {
+    // A Normal Summon with a hinted zone that does not exist: one default answer, the monster is summoned.
+    const CardDatabase db = sum_duel_cards();
+    for (uint32_t seq : {3u, 7u, 40u, 99u, 259u}) {
+        Session s(&db, "");
+        DuelSetup d;
+        for (auto& p : d.players) { p.starting_hand = 1; p.main = {900002, 900002, 900002, 900002, 900002}; }
+        s.start(d);
+        CHECK(!s.pending_buf().empty() && s.pending_buf()[0] == MSG_SELECT_IDLECMD);
+        s.submit(answer(s.pending_buf(), {{"action", "summon"}, {"index", 0}}));
+        Hints h;
+        h.place = ZoneHint{LOCATION_MZONE, seq};
+        std::vector<Answered> log;
+        s.advance(20, h, false, &log);
+        CHECK_EQ(log.size(), size_t(1));
+        CHECK(!log.empty() && log[0].msg == MSG_SELECT_PLACE && log[0].directed == (seq == 3));
+        CHECK_EQ(monster_at(s, seq == 3 ? 3 : 0), 900002u);
+    }
 }
 
 int main(int argc, char** argv) {
