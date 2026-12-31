@@ -84,7 +84,7 @@ Any request may carry `"session": "<id>"` to address a fork (see `fork`).
 
 ```json
 {"id":1,"type":"hello"}
-{"id":1,"ok":true,"result":{"cards":14759,"cdb":true,"fork":false,"pid":4242,"protocol":1,"queries":["card","chain","declarable","fieldCard"],"version":"0.1.9","defaultsVersion":2}}
+{"id":1,"ok":true,"result":{"cards":14759,"cdb":true,"fork":false,"pid":4242,"protocol":1,"queries":["card","chain","declarable","fieldCard"],"version":"0.1.10","defaultsVersion":2}}
 ```
 
 `cdb`: .cdb databases are supported (built with SQLite). `cards`: cards loaded. `fork`: this
@@ -109,6 +109,10 @@ Sources add up; a card already loaded keeps its first entry. The JSON source rea
 to the original). The supplement adds real setcodes, aliases, token entries, the stats of Traps
 that become monsters and type bits the list lacks; without a setcodes entry for a card, its
 `archetype` name is matched against the scripts' `SET_*` constants (an empty entry: no archetype).
+When the supplement's alias of a listed card is another number of the same card (one from before its
+release, or one of its artworks), that number gets the card's data too, and counts in `added` and `cards`:
+the engine takes a card's name and archetypes from there, and another artwork of the card is known by it
+too. Duels with `defaultsVersion` 1 do not see it, nor does `query` `card` in them or before any `init`.
 
 ### `init`
 
@@ -316,10 +320,11 @@ store it with the duel, and leave duels stored without one at 1. (A duel from be
 another way where one of the fixes of 0.1.9 applies: see [CHANGELOG.md](../CHANGELOG.md).) Forks keep the number of their duel. A
 number the server does not know is a `bad_request`. What is different with 2:
 
-- `announceCard`: the lowest code the filter accepts among the player's own cards at the start (Main and
-  Extra Deck, board) and the cards open to both (face-up cards, Graveyards, Xyz materials), else among all
-  known cards. When no known card fits, the prompt stays open (status `none`); version 1 answers 0, which
-  the engine refuses.
+- `announceCard`: the lowest code the filter accepts among the cards open to both players (face-up cards,
+  Graveyards, materials of face-up Xyz Monsters), else among all known cards. 0.1.9 also took the player's
+  own cards at the start. A filter that a card builds from hidden cards still limits the choice to those.
+  When no known card fits, the prompt stays open (status `none`); version 1 answers 0, which the engine
+  refuses.
 - `card`, `unselectCard`, `tribute`, `sum`: candidates in a Deck, in an Extra Deck or in the player's own
   hand are taken in the order of their codes, not of their places. Of copies with the same code it is the
   one the engine numbered first, so the same one after a shuffle; in a duel that was given its cards in
@@ -327,6 +332,8 @@ number the server does not know is a `bad_request`. What is different with 2:
   list counts. Cards in the other player's hand go by place, as the player may not know them.
 - `sortCard`: the cards of a Deck are put in the order of their codes, the lowest first (at the top of the
   Deck, or first of those at its bottom), copies as above.
+- Cards that the engine knows by a number the card list lacks (see `loadCards`) have their archetypes and can
+  be declared, since 0.1.10.
 - An answer to `announceCard` (from `respond`, `encode`, an ask or `defaults`; also as `raw`) has to fit the
   filter and be a known card. Else it is an `illegal_answer` and the prompt stays open. Version 1 passes
   every number on, and the engine takes some that are no card.
@@ -439,7 +446,7 @@ A named query: `args` in, `value` out. Built in:
 
 | Name | Args | Value |
 |---|---|---|
-| `card` | `{ code }` | the card's data as loaded (`type`, `atk`, `def`, `level`, `race`, `attribute`, scales, `linkMarker`, `setcodes`, `alias`), or `null` |
+| `card` | `{ code }` | the card's data as the duel has it (by its `defaultsVersion`; before any `init`, as with 1): `type`, `atk`, `def`, `level`, `race`, `attribute`, scales, `linkMarker`, `setcodes`, `alias`; or `null` |
 | `fieldCard` | `{ ctrl, loc, seq }` | the card at that place now: `code`, `alias`, place, `pos`, `owner`, `type`, and in a Monster Zone its current `atk`, `def`, `level`, `rank`, `link`, `attribute`, `race`, `overlay`; `null` when empty |
 | `chain` | | the chain's cards where they are now (`{ code, ctrl, loc, seq, desc }` per link) |
 | `declarable` | `{ codes }` | those of `codes` that the pending `announceCard` prompt takes as an answer, in the order given; a `bad_request` at another prompt. The filter can be built from cards only that player knows, so give the reply only to the player who is asked |

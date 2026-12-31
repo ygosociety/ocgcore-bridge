@@ -13,6 +13,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include "ocgapi.h"
 #include "ocgapi_constants.h"
 #include "ocgbridge/answers.h"
 #include "ocgbridge/cards.h"
@@ -409,9 +410,77 @@ TEST(cards_json) {
     CHECK(db.load_ygoprodeck_json(fixture("missing.json"), opts, &err) == -1);
 }
 
+// The number a card's alias names has an entry, also when the list has none; defaults version 1 does not know it.
+TEST(cards_json_aliases) {
+    CardDatabase db;
+    JsonSourceOptions opts;
+    opts.setcodes_json = fixture("../../data/setcodes.json");
+    CHECK(db.load_ygoprodeck_json(fixture("aliases.json"), opts) > 0);
+    const auto is = [&](uint32_t code, uint32_t alias, uint32_t former, bool added) {
+        const CardEntry* e = db.find(code);
+        return e && e->alias == alias && e->former_alias == former && e->added == added;
+    };
+    CHECK(is(83764719, 83764718, 0, false)); // Monster Reborn and its artwork
+    CHECK(is(83764718, 0, 83764719, false));
+    CHECK(is(5059914, 101403074, 0, false)); // a number from before its release
+    CHECK(is(101403074, 0, 5059914, true));
+    CHECK(db.find(101403074) && db.find(101403074)->type == 0x4u && db.find(101403074)->setcodes == std::vector<uint16_t>({4}));
+    CHECK(is(30933452, 67712104, 100460029, false)); // always treated as another card
+    CHECK(!db.find(100460029));
+    CHECK(is(67712104, 0, 0, false));
+
+    const auto read = [&](uint32_t code, int version) {
+        Session s(&db, "");
+        s.responder().defaults_version = version;
+        OCG_CardData d{};
+        s.read_card(code, &d);
+        return std::tuple(d.type, d.alias, d.setcodes ? d.setcodes[0] : 0);
+    };
+    CHECK(read(101403074, 2) == std::tuple(0x4u, 0u, 4));
+    CHECK(read(101403074, 1) == std::tuple(0u, 0u, 0));
+    CHECK(read(83764718, 2) == std::tuple(0x2u, 0u, 0));
+    CHECK(read(83764718, 1) == std::tuple(0x2u, 83764719u, 0));
+    CHECK(std::get<1>(read(30933452, 2)) == 67712104u);
+    CHECK(std::get<1>(read(30933452, 1)) == 100460029u);
+
+    // An entry of another source is the better one, whichever comes first.
+    CardEntry own;
+    own.code = 101403074;
+    own.type = 0x2;
+    db.add(own);
+    CHECK(db.find(101403074)->type == 0x2u && !db.find(101403074)->added);
+    CardDatabase first;
+    first.add(own);
+    first.load_ygoprodeck_json(fixture("aliases.json"), opts);
+    CHECK(first.find(101403074)->type == 0x2u);
+    // Without the supplement there is no alias, so nothing is added.
+    CardDatabase bare;
+    bare.load_ygoprodeck_json(fixture("aliases.json"), {});
+    CHECK(!bare.find(101403074) && bare.find(83764718)->alias == 83764719);
+}
+
+// Another artwork of a card that is known by its other number: by that one too, and by the card's own as before.
+TEST(cards_json_alias_artworks) {
+    CardDatabase db;
+    JsonSourceOptions opts;
+    opts.setcodes_json = fixture("alias-artworks-setcodes.json");
+    CHECK(db.load_ygoprodeck_json(fixture("alias-artworks.json"), opts) > 0);
+    Session s(&db, "");
+    const auto alias = [&](uint32_t code) {
+        const json c = s.query("card", {{"code", code}});
+        return c.is_null() ? -1 : c["alias"].get<int64_t>();
+    };
+    // Before any init as by version 1.
+    for (const auto& [code, by] : {std::pair{1001u, 200000001}, {1000u, 1001}, {1002u, 1001}, {200000001u, -1}, {2000u, 2001}, {2001u, 2000}, {2002u, 2000}, {3000u, 200000003}, {3001u, 3000}, {4001u, 4000}})
+        CHECK_EQ(alias(code), by);
+    s.responder().defaults_version = 2;
+    for (const auto& [code, by] : {std::pair{1001u, 200000001}, {1000u, 200000001}, {1002u, 200000001}, {200000001u, 0}, {2000u, 2001}, {2001u, 0}, {2002u, 2001}, {3000u, 4000}, {3001u, 4000}, {4000u, 0}, {4001u, 4000}})
+        CHECK_EQ(alias(code), by);
+}
+
 // Read by a child process: every field and artwork arrives as it was read.
 TEST(cards_json_apart) {
-    for (const auto& [list, supplement] : {std::pair{"mini-cards.json", "mini-setcodes.json"}, std::pair{"list-gaps.json", "list-gaps-setcodes.json"}}) {
+    for (const auto& [list, supplement] : {std::pair{"mini-cards.json", "mini-setcodes.json"}, std::pair{"list-gaps.json", "list-gaps-setcodes.json"}, std::pair{"aliases.json", "../../data/setcodes.json"}, std::pair{"alias-artworks.json", "alias-artworks-setcodes.json"}}) {
         CardDatabase here, apart;
         JsonSourceOptions opts;
         opts.setcodes_json = fixture(supplement);
@@ -421,6 +490,7 @@ TEST(cards_json_apart) {
         CHECK_EQ(apart.size(), here.size());
         for (const auto& [code, a] : here.all()) {
             const CardEntry* b = apart.find(code);
+            CHECK(b && a.added == b->added && a.former_alias == b->former_alias);
             CHECK(b && std::tie(a.code, a.type, a.attack, a.defense, a.level, a.race, a.attribute, a.lscale, a.rscale, a.link_marker, a.alias, a.setcodes, a.pack_scales)
                     == std::tie(b->code, b->type, b->attack, b->defense, b->level, b->race, b->attribute, b->lscale, b->rscale, b->link_marker, b->alias, b->setcodes, b->pack_scales));
             const auto *x = here.art_codes(code), *y = apart.art_codes(code);

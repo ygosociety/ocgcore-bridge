@@ -131,6 +131,54 @@ std::string normalize_archetype_name(const std::string& archetype) {
     return out;
 }
 
+// A passcode has eight digits; a longer number is one from before a card's release.
+constexpr uint32_t LAST_PASSCODE = 99999999;
+
+// The engine knows a card with an alias by that number alone, its archetypes too. When
+// the alias is another number of the same card, it needs an entry of its own: the
+// supplement's database has one, the list often has not. A card that was known by the
+// first number (another artwork) is known by that one too.
+void complete_aliases(std::map<uint32_t, CardEntry>& cards, const std::unordered_map<uint32_t, uint32_t>& aliases) {
+    std::vector<CardEntry> added;
+    std::unordered_map<uint32_t, uint32_t> known_by;
+    for (auto& [code, e] : cards) {
+        const auto named = aliases.find(code);
+        if (named == aliases.end() || !e.alias || e.alias != named->second) continue;
+        const auto target = cards.find(e.alias);
+        if (target != cards.end()) {
+            // One of its own artworks, read as an alias of this card: each named the other.
+            CardEntry& art = target->second;
+            if (art.alias != code) continue;
+            art.former_alias = art.alias;
+            art.alias = 0;
+            known_by[code] = art.code;
+        } else if (e.alias > LAST_PASSCODE) {
+            const auto treated = aliases.find(e.alias);
+            if (treated != aliases.end() && treated->second != code && cards.count(treated->second)) {
+                // That number is always treated as another card: so is this one.
+                e.former_alias = e.alias;
+                e.alias = treated->second;
+                known_by[code] = e.alias;
+                continue;
+            }
+            CardEntry other = e;
+            other.code = e.alias;
+            other.alias = 0;
+            other.former_alias = code;
+            other.added = true;
+            added.push_back(std::move(other));
+            known_by[code] = e.alias;
+        }
+    }
+    for (auto& [code, e] : cards) {
+        const auto by = e.former_alias ? known_by.end() : known_by.find(e.alias);
+        if (by == known_by.end()) continue;
+        e.former_alias = e.alias;
+        e.alias = by->second;
+    }
+    for (auto& e : added) cards.emplace(e.code, std::move(e));
+}
+
 constexpr uint32_t T_MONSTER    = 0x1;
 constexpr uint32_t T_SPELL      = 0x2;
 constexpr uint32_t T_TRAP       = 0x4;
@@ -385,15 +433,21 @@ long CardDatabase::load_ygoprodeck_json(const std::string& path, const JsonSourc
         cards[code] = e;
         tokens++;
     }
+    complete_aliases(cards, sup.aliases);
     long added = 0;
-    for (auto& [code, e] : cards)
-        if (cards_.emplace(code, std::move(e)).second) added++;
+    size_t aliased = 0;
+    for (auto& [code, e] : cards) {
+        const bool own = e.added;
+        if (!keep(std::move(e))) continue;
+        added++;
+        aliased += own;
+    }
     for (auto& [code, list] : arts) {
         auto& dst = art_codes_[code];
         dst.insert(dst.end(), list.begin(), list.end());
     }
-    std::fprintf(stderr, "[ocgcore-bridge] %s: %ld cards (%zu alternate artworks, %zu tokens from the supplement)\n",
-                 path.c_str(), added, alt_arts, tokens);
+    std::fprintf(stderr, "[ocgcore-bridge] %s: %ld cards (%zu alternate artworks, %zu tokens from the supplement, %zu other numbers of listed cards)\n",
+                 path.c_str(), added, alt_arts, tokens, aliased);
     return added;
 }
 
@@ -414,7 +468,7 @@ template <class T> bool take(FILE* f, std::vector<T>& v) {
 // A card's numbers as they go through the pipe (its setcodes follow).
 std::vector<uint64_t> numbers(const CardEntry& e) {
     return {e.code, e.type, static_cast<uint32_t>(e.attack), static_cast<uint32_t>(e.defense), e.level, e.race,
-            e.attribute, e.lscale, e.rscale, e.link_marker, e.alias, e.pack_scales};
+            e.attribute, e.lscale, e.rscale, e.link_marker, e.alias, e.pack_scales, e.added, e.former_alias};
 }
 
 CardEntry from_numbers(const std::vector<uint64_t>& v) {
@@ -423,6 +477,7 @@ CardEntry from_numbers(const std::vector<uint64_t>& v) {
     e.code = u(0); e.type = u(1); e.attack = static_cast<int32_t>(u(2)); e.defense = static_cast<int32_t>(u(3));
     e.level = u(4); e.race = v[5]; e.attribute = u(6); e.lscale = u(7); e.rscale = u(8);
     e.link_marker = u(9); e.alias = u(10); e.pack_scales = v[11] != 0;
+    e.added = v[12] != 0; e.former_alias = u(13);
     return e;
 }
 
@@ -465,7 +520,7 @@ long CardDatabase::load_ygoprodeck_json_apart(const std::string& path, const Jso
         cards.reserve(count);
         std::vector<uint64_t> v;
         for (uint32_t i = 0; ok && i < count; ++i) {
-            ok = take(in, v) && v.size() == 12;
+            ok = take(in, v) && v.size() == 14;
             if (!ok) break;
             cards.push_back(from_numbers(v));
             ok = take(in, cards.back().setcodes);
@@ -486,12 +541,19 @@ long CardDatabase::load_ygoprodeck_json_apart(const std::string& path, const Jso
     }
     long added = 0;
     for (auto& e : cards)
-        if (cards_.emplace(e.code, std::move(e)).second) added++;
+        if (keep(std::move(e))) added++;
     for (auto& [code, list] : arts) {
         auto& dst = art_codes_[code];
         dst.insert(dst.end(), list.begin(), list.end());
     }
     return added;
+}
+
+bool CardDatabase::keep(CardEntry e) {
+    const auto it = cards_.find(e.code);
+    if (it == cards_.end()) return cards_.emplace(e.code, std::move(e)).second;
+    if (it->second.added && !e.added) it->second = std::move(e);
+    return false;
 }
 
 const CardEntry* CardDatabase::find(uint32_t code) const {

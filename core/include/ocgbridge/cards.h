@@ -35,6 +35,12 @@ struct CardEntry {
     // `level`. The engine takes that whole number as the Level, so no source
     // sets it.
     bool pack_scales{false};
+    // Not in the list itself: the number a listed card's alias names, with that
+    // card's data. Defaults version 1 does not know it.
+    bool added{false};
+    // The alias by defaults version 1, and where a missing script is looked for;
+    // 0: `alias`.
+    uint32_t former_alias{0};
 };
 
 struct JsonSourceOptions {
@@ -64,10 +70,13 @@ public:
     // A card's other artwork codes (JSON source: its card_images ids).
     const std::vector<uint32_t>* art_codes(uint32_t code) const;
     size_t size() const { return cards_.size(); }
-    void add(const CardEntry& e) { cards_.emplace(e.code, e); }
+    void add(const CardEntry& e) { keep(e); }
     void clear() { cards_.clear(); art_codes_.clear(); }
 
 private:
+    // A card already loaded stays, unless it was only `added`. True for a new code.
+    bool keep(CardEntry e);
+
     std::map<uint32_t, CardEntry> cards_;
     std::map<uint32_t, std::vector<uint32_t>> art_codes_;
 };
